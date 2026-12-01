@@ -6,7 +6,8 @@ changed, the face counts that changed and the advisory findings that came or
 went.
 
 The parameter blocks of two sources are compared by ``diff_params``, which
-reads the blocks as text and never runs the code of a part file.
+reads the blocks as text and never runs the code of a part file. The measured
+facts and the advisory findings are compared by ``diff_facts`` and ``diff_dfm``.
 
 The report is pure data. It reads no file, opens no socket and names no CAD
 system, so it can be written to a manifest and read back without a CAD.
@@ -17,11 +18,15 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from aturb.agent.params import ParamEntry, extract_params
 
+if TYPE_CHECKING:
+    from aturb.verify.engineering import EngineeringReport
+
 PARAM_FLOAT_TOL = 1e-9  # starting default
+FACT_TOL_MM = 1e-6  # starting default
 
 
 @dataclass(frozen=True)
@@ -138,6 +143,43 @@ def diff_params(
     return (tuple(changes), added, removed, tuple(unchanged))
 
 
+def diff_facts(
+    before: EngineeringReport,
+    after: EngineeringReport,
+    tol_mm: float = FACT_TOL_MM,
+) -> tuple[tuple[str, str, str], ...]:
+    """Return the measured facts that differ between two engineering reports.
+
+    The result holds one (fact, before, after) triple for every fact that
+    changed, in the fixed order of the facts. A number is written with three
+    decimals and a fact that could not be measured is written as ``none``.
+    Two numbers are the same number when they differ by no more than ``tol_mm``,
+    and a fact that was measured and is no longer measured always changed.
+    """
+    changes = []
+    for (name, old), (_, new) in zip(
+            _fact_values(before), _fact_values(after), strict=True):
+        if _fact_changed(name, old, new, tol_mm):
+            changes.append(
+                (name, _format_fact(name, old), _format_fact(name, new)))
+    return tuple(changes)
+
+
+def diff_dfm(
+    before: EngineeringReport,
+    after: EngineeringReport,
+) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the advisory DFM codes that came and the ones that went.
+
+    The result is the (new_codes, resolved_codes) tuple. A code in both
+    reports is in neither, and a code held twice is counted once.
+    """
+    before_codes = {finding.code for finding in before.dfm_findings}
+    after_codes = {finding.code for finding in after.dfm_findings}
+    return (tuple(sorted(after_codes - before_codes)),
+            tuple(sorted(before_codes - after_codes)))
+
+
 def _text_triples(entries: Any, key: str) -> tuple[tuple[str, str, str], ...]:
     """Return the (name, before, after) triples of one field."""
     triples = []
@@ -220,3 +262,36 @@ def _finite_float(text: str) -> float | None:
     except ValueError:
         return None
     return number if math.isfinite(number) else None
+
+
+def _fact_values(report: EngineeringReport) -> tuple[tuple[str, Any], ...]:
+    """Return the eight measured facts of a report, in their fixed order."""
+    size = report.bbox_size
+    return (
+        ("volume", report.volume),
+        ("surface_area", report.surface_area),
+        ("bbox_x", size[0]), ("bbox_y", size[1]), ("bbox_z", size[2]),
+        ("hole_count", report.hole_count),
+        ("min_hole_spacing_mm", report.min_hole_spacing_mm),
+        ("min_edge_margin_mm", report.min_edge_margin_mm),
+    )
+
+
+def _fact_changed(name: str, before: Any, after: Any, tol_mm: float) -> bool:
+    """True when one measured fact is not the same in the two reports."""
+    if name == "hole_count":
+        return before != after
+    if before is None or after is None:
+        return before is not after
+    if not (math.isfinite(before) and math.isfinite(after)):
+        return before != after
+    return abs(before - after) > tol_mm
+
+
+def _format_fact(name: str, value: Any) -> str:
+    """Return one measured fact as the text of a change report."""
+    if name == "hole_count":
+        return str(value)
+    if value is None:
+        return "none"
+    return f"{value:.3f}"

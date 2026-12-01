@@ -155,10 +155,17 @@ def test_a_report_is_immutable():
 
 
 def test_the_module_imports_no_cad_library():
-    """The report module stays pure, so the CLI starts without a CAD."""
+    """The report module stays pure, so the CLI starts without a CAD.
+
+    An import inside an ``if TYPE_CHECKING:`` block is a type hint that never
+    runs, so it does not pull a CAD library into the CLI.
+    """
     tree = ast.parse(MODULE_PATH.read_text(encoding="utf-8"))
+    guarded = _type_checking_lines(tree)
     imported: set[str] = set()
     for node in ast.walk(tree):
+        if getattr(node, "lineno", None) in guarded:
+            continue
         if isinstance(node, ast.Import):
             imported.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -167,6 +174,22 @@ def test_the_module_imports_no_cad_library():
     assert not any(name.split(".")[0] in {
                    "build123d", "OCP"} for name in imported)
     assert not any(name.startswith("aturb.verify") for name in imported)
+
+
+def _type_checking_lines(tree: ast.Module) -> set[int]:
+    """Return the lines of the imports that sit inside a TYPE_CHECKING block."""
+    guarded: set[int] = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.If):
+            continue
+        test = node.test
+        if isinstance(test, ast.Name) and test.id == "TYPE_CHECKING":
+            for statement in node.body:
+                for child in ast.walk(statement):
+                    line = getattr(child, "lineno", None)
+                    if line is not None:
+                        guarded.add(line)
+    return guarded
 
 
 def _source(*lines: str) -> str:
