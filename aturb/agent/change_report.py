@@ -8,6 +8,7 @@ went.
 The parameter blocks of two sources are compared by ``diff_params``, which
 reads the blocks as text and never runs the code of a part file. The measured
 facts and the advisory findings are compared by ``diff_facts`` and ``diff_dfm``.
+The face counts by surface type are compared by ``diff_face_types``.
 
 The report is pure data. It reads no file, opens no socket and names no CAD
 system, so it can be written to a manifest and read back without a CAD.
@@ -178,6 +179,26 @@ def diff_dfm(
     after_codes = {finding.code for finding in after.dfm_findings}
     return (tuple(sorted(after_codes - before_codes)),
             tuple(sorted(before_codes - after_codes)))
+
+
+def diff_face_types(
+    before: Mapping[str, int],
+    after: Mapping[str, int],
+) -> tuple[tuple[str, int, int], ...]:
+    """Return the face counts by surface type that differ between two shapes.
+
+    The result holds one (surface_type, before, after) triple for every surface
+    type whose count changed. A surface type that one shape does not hold has a
+    count of zero, so a type that came or went is reported too. Every triple is
+    sorted by surface type.
+    """
+    changes = []
+    for surface_type in sorted(before.keys() | after.keys()):
+        old = before.get(surface_type, 0)
+        new = after.get(surface_type, 0)
+        if old != new:
+            changes.append((surface_type, old, new))
+    return tuple(changes)
 
 
 def _text_triples(entries: Any, key: str) -> tuple[tuple[str, str, str], ...]:

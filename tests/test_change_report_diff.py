@@ -1,4 +1,4 @@
-"""Tests for the diff of the measured facts and the advisory findings.
+"""Tests for the diff of the measured facts, the findings and the face counts.
 
 The reports are built by hand, so the tests need no STEP file and no CAD.
 """
@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import pytest
 
-from aturb.agent.change_report import diff_dfm, diff_facts
+from aturb.agent.change_report import diff_dfm, diff_face_types, diff_facts
 from aturb.verify.engineering import DfmFinding, EngineeringReport
 
 
@@ -181,3 +181,53 @@ def test_a_code_that_is_held_twice_is_counted_once():
     after = _report(dfm_findings=(_finding("DFM1"), _finding("DFM1")))
 
     assert diff_dfm(before, after) == (("DFM1",), ())
+
+
+def test_two_identical_face_counts_hold_no_change():
+    """The same counts on both sides hold no change."""
+    counts = {"plane": 6, "cylinder": 2}
+
+    assert diff_face_types(counts, counts) == ()
+
+
+def test_two_empty_face_counts_hold_no_change():
+    """Two shapes that hold no face at all hold no change."""
+    assert diff_face_types({}, {}) == ()
+
+
+def test_a_missing_key_and_a_zero_count_are_the_same():
+    """A surface type that is missing has a count of zero."""
+    assert diff_face_types({"plane": 6}, {"plane": 6, "sphere": 0}) == ()
+
+
+def test_a_face_count_that_changed_is_reported():
+    """A surface type whose count changed is reported."""
+    before = {"plane": 6, "cylinder": 2}
+    after = {"plane": 6, "cylinder": 4}
+
+    assert diff_face_types(before, after) == (("cylinder", 2, 4),)
+
+
+def test_a_surface_type_that_came_is_reported():
+    """A surface type that one shape does not hold has a count of zero."""
+    before = {"plane": 6}
+    after = {"plane": 6, "sphere": 8}
+
+    assert diff_face_types(before, after) == (("sphere", 0, 8),)
+
+
+def test_a_surface_type_that_went_is_reported():
+    """A surface type that is gone is reported with a count of zero."""
+    before = {"plane": 6, "torus": 4}
+    after = {"plane": 6}
+
+    assert diff_face_types(before, after) == (("torus", 4, 0),)
+
+
+def test_several_face_count_changes_are_sorted():
+    """The changes come in the alphabetical order of the surface type."""
+    before = {"plane": 6, "cylinder": 2, "torus": 4}
+    after = {"plane": 6, "cylinder": 4, "sphere": 8}
+
+    assert diff_face_types(before, after) == (
+        ("cylinder", 2, 4), ("sphere", 0, 8), ("torus", 4, 0))
