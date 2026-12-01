@@ -8,7 +8,8 @@ went.
 The parameter blocks of two sources are compared by ``diff_params``, which
 reads the blocks as text and never runs the code of a part file. The measured
 facts and the advisory findings are compared by ``diff_facts`` and ``diff_dfm``.
-The face counts by surface type are compared by ``diff_face_types``.
+The face counts by surface type are compared by ``diff_face_types``. The report
+of two revision folders is built by ``build_change_report``.
 
 The report is pure data. It reads no file, opens no socket and names no CAD
 system, so it can be written to a manifest and read back without a CAD.
@@ -19,9 +20,17 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from aturb.agent.params import ParamEntry, extract_params
+from aturb.agent.revisions import (
+    MANIFEST_FILE_NAME,
+    RevisionError,
+    read_manifest,
+    read_part_source,
+)
+from aturb.workspace.paths import PathEscapeError, resolve_inside
 
 if TYPE_CHECKING:
     from aturb.verify.engineering import EngineeringReport
@@ -201,6 +210,29 @@ def diff_face_types(
     return tuple(changes)
 
 
+def build_change_report(parent_dir: Path, candidate_dir: Path) -> ChangeReport:
+    """Return the report of what changed between two revision folders.
+
+    Each folder is inspected on its own: its manifest, its part source and its
+    exported STEP. A folder that cannot be read is refused with a ValueError
+    that names the folder, so the caller knows which side is broken. The CAD
+    libraries are imported inside the helper, so importing this module never
+    starts a CAD.
+    """
+    parent = _inspect_revision("parent", parent_dir)
+    candidate = _inspect_revision("candidate", candidate_dir)
+    changes, added, removed, unchanged = diff_params(
+        parent.source, candidate.source)
+    dfm_new, dfm_resolved = diff_dfm(parent.report, candidate.report)
+    return ChangeReport(
+        param_changes=changes, params_added=added, params_removed=removed,
+        params_unchanged=unchanged,
+        fact_changes=diff_facts(parent.report, candidate.report),
+        face_type_changes=diff_face_types(parent.faces, candidate.faces),
+        dfm_new=dfm_new, dfm_resolved=dfm_resolved, warnings=(),
+    )
+
+
 def _text_triples(entries: Any, key: str) -> tuple[tuple[str, str, str], ...]:
     """Return the (name, before, after) triples of one field."""
     triples = []
@@ -316,3 +348,46 @@ def _format_fact(name: str, value: Any) -> str:
     if value is None:
         return "none"
     return f"{value:.3f}"
+
+
+@dataclass(frozen=True)
+class _Revision:
+    """What one revision folder holds: its source, its report and its faces."""
+
+    source: str
+    report: EngineeringReport
+    faces: dict[str, int]
+
+
+def _inspect_revision(label: str, revision_dir: Path) -> _Revision:
+    """Return what one revision folder holds, or refuse it with a ValueError."""
+    from aturb.verify.engineering import analyze_step
+    from aturb.verify.faces import face_type_counts
+    from aturb.verify.step import StepLoadError, load_step
+
+    revision_dir = Path(revision_dir)
+    try:
+        manifest = read_manifest(revision_dir / MANIFEST_FILE_NAME)
+    except RevisionError as exc:
+        raise ValueError(f"the {label} manifest is unreadable: {exc}") from exc
+    try:
+        source = read_part_source(revision_dir, manifest)
+    except RevisionError as exc:
+        raise ValueError(f"the {label} source is unreadable: {exc}") from exc
+    step_rel = manifest.get("step_file")
+    if not isinstance(step_rel, str) or not step_rel.strip():
+        raise ValueError(f"the {label} revision names no STEP file")
+    try:
+        step_path = resolve_inside(revision_dir, step_rel)
+    except (PathEscapeError, OSError, ValueError) as exc:
+        raise ValueError(
+            f"the STEP file of the {label} revision is not inside it") from exc
+    if not step_path.is_file():
+        raise ValueError(f"the {label} revision has no STEP file")
+    try:
+        report = analyze_step(step_path)
+        faces = face_type_counts(load_step(step_path))
+    except (StepLoadError, OSError) as exc:
+        raise ValueError(
+            f"the STEP file of the {label} revision cannot be read: {exc}") from exc
+    return _Revision(source=source, report=report, faces=faces)
