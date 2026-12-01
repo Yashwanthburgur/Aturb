@@ -9,16 +9,17 @@ The parameter blocks of two sources are compared by ``diff_params``, which
 reads the blocks as text and never runs the code of a part file. The measured
 facts and the advisory findings are compared by ``diff_facts`` and ``diff_dfm``.
 The face counts by surface type are compared by ``diff_face_types``. The report
-of two revision folders is built by ``build_change_report`` and rendered as
-plain text by ``format_change_report``.
+of two revision folders is built by ``build_change_report``, rendered as plain
+text by ``format_change_report`` and stored as TOML by ``write_change_report``.
 
-The report is pure data. It reads no file, opens no socket and names no CAD
-system, so it can be written to a manifest and read back without a CAD.
+The report is pure data and names no CAD system, so it is written and read without one.
 """
 
 from __future__ import annotations
 
+import json
 import math
+import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -31,6 +32,7 @@ from aturb.agent.revisions import (
     read_manifest,
     read_part_source,
 )
+from aturb.workspace.io import atomic_write_text
 from aturb.workspace.paths import PathEscapeError, resolve_inside
 
 if TYPE_CHECKING:
@@ -38,6 +40,7 @@ if TYPE_CHECKING:
 
 PARAM_FLOAT_TOL = 1e-9  # starting default
 FACT_TOL_MM = 1e-6  # starting default
+CHANGE_REPORT_FILE = "change_report.toml"
 
 
 @dataclass(frozen=True)
@@ -255,6 +258,52 @@ def format_change_report(report: ChangeReport) -> str:
     lines.extend(_text_section("Warnings:", report.warnings))
     lines.append(f"Unchanged parameters: {len(report.params_unchanged)}")
     return "\n".join(lines)
+
+
+def write_change_report(revision_dir: Path, report: ChangeReport) -> Path:
+    """Write a change report to a revision folder as TOML and return its path.
+
+    One line per field, in the order of ``to_dict``, written atomically.
+    """
+    target = Path(revision_dir) / CHANGE_REPORT_FILE
+    lines = [f"{key} = {_toml_value(value)}" for key,
+             value in report.to_dict().items()]
+    atomic_write_text(target, "\n".join(lines) + "\n")
+    return target
+
+
+def read_change_report(revision_dir: Path) -> ChangeReport | None:
+    """Read the change report of a revision folder, or None when it has none.
+
+    A broken report raises a ``RevisionError`` that names the file.
+    """
+    target = Path(revision_dir) / CHANGE_REPORT_FILE
+    if not target.exists():
+        return None
+    try:
+        with target.open("rb") as handle:
+            return ChangeReport.from_dict(tomllib.load(handle))
+    except (OSError, tomllib.TOMLDecodeError, ValueError) as exc:
+        raise RevisionError(
+            f"the change report at {target} is unreadable: {exc}") from exc
+
+
+def _toml_value(value: Any) -> str:
+    """Return the TOML text of one value of a change report."""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, str):
+        return _toml_string(value)
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    raise ValueError(f"a change report holds an unsupported value: {value!r}")
+
+
+def _toml_string(value: str) -> str:
+    """Return a TOML basic string for a text."""
+    return json.dumps(value, ensure_ascii=False).replace("\x7f", "\\u007f")
 
 
 def _text_triples(entries: Any, key: str) -> tuple[tuple[str, str, str], ...]:
