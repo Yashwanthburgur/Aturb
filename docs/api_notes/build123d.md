@@ -9,6 +9,9 @@ The hole-detection rows were verified in-session on 2026-11-19 against the same
 fixture; they are the calls that `aturb/verify/holes.py` uses.
 The engineering-measurement rows were verified in-session on 2026-11-26 against
 the same fixture; they are the calls that `aturb/verify/engineering.py` uses.
+The face-count rows were verified in-session on 2026-12-01 against the same
+fixture and against an in-memory box; they are the calls that
+`aturb/verify/faces.py` uses.
 
 | Call                                             | Purpose                                    | Verified output                                                                                      |
 | ------------------------------------------------ | ------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
@@ -21,6 +24,7 @@ the same fixture; they are the calls that `aturb/verify/engineering.py` uses.
 | `box.cut(cyl)`                                   | Subtract one solid from another (method)   | volume `803.650459`                                                                                  |
 | `Cylinder(5, 5).locate(Location((x, 0, 0)))`     | Position a cylinder at a given X           | `locate(Location((-40, 0, 0)))` -> `center()` = `Vector: (X=-40, Y=0, Z=0)`                          |
 | `Box(120, 60, 5)` minus two positioned cylinders | Plate with two through-holes               | volume `35214.60183660256`, bbox `Vector: (X=120, Y=60, Z=5)`                                        |
+| `fillet(edges, radius)`                          | Round the edges of a solid                 | `fillet(Box(10, 10, 10).edges(), radius=2)` -> 26 faces: 6 planes, 12 cylinders, 8 spheres           |
 | `export_step(shape, path)`                       | Export a solid to STEP                     | returns `True`, file written and present on disk                                                     |
 | `import_step(path)`                              | Import a STEP file                         | returns `Solid`, `solids()` length `1`, volume `999.9999999999998`                                   |
 | `shape.volume`                                   | Read volume                                | `Box(10, 10, 10)` -> `999.9999999999998`                                                             |
@@ -29,9 +33,12 @@ the same fixture; they are the calls that `aturb/verify/engineering.py` uses.
 | `shape.is_valid`                                 | Check geometry validity                    | `True`                                                                                               |
 | `shape.solids()`                                 | List the solids inside a shape             | On the plate fixture: `1`. On a two-solid STEP: `2`                                                  |
 | `shape.faces()`                                  | List the faces of a shape                  | On the plate fixture: `8` (6 planes, 2 cylinders)                                                    |
+| `shape.faces()` on a filleted box                | List the faces of a filleted shape         | 26 faces: 6 planes, 12 cylinders, 8 spheres                                                          |
 | `shape.edges()`                                  | List the edges of a shape                  | On the plate fixture: `18` (4 circular, the rest straight)                                           |
 | `shape.area`                                     | Read surface area                          | Plate fixture: `16200.000000000022`                                                                  |
 | `face.geom_type`                                 | Classify a face by surface type            | `GeomType.PLANE` (6 faces) and `GeomType.CYLINDER` (2 faces) on the fixture                          |
+| `face.geom_type.name`                            | Name of the surface type of a face         | `PLANE` and `CYLINDER`; `.name.lower()` gives `plane` and `cylinder`                                 |
+| `GeomType`                                       | The enum of surface and curve types        | 15 members, from `PLANE` to `OTHER`; the full list is in the notes below                             |
 | `face.radius`                                    | Radius of a cylindrical face               | `5.0` for both hole faces of the fixture                                                             |
 | `face.center(CenterOf.MASS)`                     | Centre of a cylindrical face, on its axis  | `(-39.99999999999967, 5.73e-17, -1.24e-16)` for the hole at X = -40                                  |
 | `face.center()`                                  | Default centre of a face (GEOMETRY)        | `(-45.0, -1.03e-12, 0.0)` for the hole at X = -40 — **not** the hole axis                            |
@@ -136,3 +143,12 @@ the same fixture; they are the calls that `aturb/verify/engineering.py` uses.
   touch, and a `Solid` when they share material.
 - `Compound.volume` is the sum of the volumes of its solids, and
   `Compound.bounding_box()` is the box around all of them.
+- `face.geom_type` is a member of the `GeomType` enum, so `face.geom_type.name` gives
+  the stable uppercase name (`PLANE`, `CYLINDER`) and `face.geom_type.name.lower()` gives
+  the lowercase key used to count the faces by surface type.
+- The `GeomType` members are `PLANE`, `CYLINDER`, `CONE`, `SPHERE`, `TORUS`, `BEZIER`,
+  `BSPLINE`, `REVOLUTION`, `OFFSET`, `LINE`, `CIRCLE`, `ELLIPSE`, `HYPERBOLA`, `PARABOLA`
+  and `OTHER`.
+- `fillet(objects, radius)` takes the edges or the vertices and the radius, and returns
+  a new shape. Filleting all twelve edges of a 10 mm box with radius 2 gives 26 faces:
+  6 planes, 12 cylinders (one per edge) and 8 spheres (one per corner).
