@@ -87,6 +87,23 @@ def read_manifest(path: Path) -> dict:
             f"the manifest at {path} is unreadable: {exc}") from exc
 
 
+def read_part_source(revision_dir: Path, manifest: dict) -> str:
+    """Return the source of a revision, read from inside its folder."""
+    part_file = manifest.get("part_file")
+    if not isinstance(part_file, str) or not part_file.strip():
+        raise RevisionError("the active revision names no source file")
+    try:
+        target = resolve_inside(revision_dir, part_file)
+    except (PathEscapeError, OSError, ValueError) as exc:
+        raise RevisionError(
+            "the source of the active revision is not inside it") from exc
+    try:
+        return target.read_text(encoding="utf-8")
+    except (OSError, UnicodeError) as exc:
+        raise RevisionError(
+            f"the source of the active revision cannot be read: {exc}") from exc
+
+
 def ensure_history(workspace: Path) -> WorkspaceHistory:
     """Return the history of a workspace, bootstrapping it when it has none.
 

@@ -31,6 +31,7 @@ from aturb.agent.revisions import (
     is_verified_manifest,
     next_revision_id,
     read_manifest,
+    read_part_source,
     write_history,
 )
 from aturb.agent.types import ModelClient
@@ -42,7 +43,7 @@ from aturb.verify.engineering import (
     format_engineering_summary,
 )
 from aturb.verify.step import StepLoadError
-from aturb.workspace.paths import PathEscapeError, resolve_inside
+from aturb.workspace.paths import resolve_inside
 
 MEASURED_FIELDS = ("volume", "bbox_size", "hole_count", "holes")
 ENGINEERING_HEADER = "Current engineering measurements (from STEP):"
@@ -144,7 +145,7 @@ def edit_part(
     if not is_verified_manifest(manifest, parent_dir):
         raise RevisionError(
             f"the active revision {parent_id!r} holds no verified part")
-    source = _read_source(parent_dir, manifest)
+    source = read_part_source(parent_dir, manifest)
     engineering = _engineering(parent_dir, manifest)
     part_id = str(manifest.get("part_id") or DEFAULT_PART_ID)
     revision_id = next_revision_id(workspace, history)
@@ -241,20 +242,3 @@ def _engineering(revision_dir: Path, manifest: dict) -> EngineeringReport | None
     except Exception:
         # A measurement is an advisory: it never stops the edit.
         return None
-
-
-def _read_source(revision_dir: Path, manifest: dict) -> str:
-    """Return the source of a revision, read from inside its folder."""
-    part_file = manifest.get("part_file")
-    if not isinstance(part_file, str) or not part_file.strip():
-        raise RevisionError("the active revision names no source file")
-    try:
-        target = resolve_inside(revision_dir, part_file)
-    except (PathEscapeError, OSError, ValueError) as exc:
-        raise RevisionError(
-            "the source of the active revision is not inside it") from exc
-    try:
-        return target.read_text(encoding="utf-8")
-    except (OSError, UnicodeError) as exc:
-        raise RevisionError(
-            f"the source of the active revision cannot be read: {exc}") from exc
