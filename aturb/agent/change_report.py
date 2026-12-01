@@ -9,7 +9,8 @@ The parameter blocks of two sources are compared by ``diff_params``, which
 reads the blocks as text and never runs the code of a part file. The measured
 facts and the advisory findings are compared by ``diff_facts`` and ``diff_dfm``.
 The face counts by surface type are compared by ``diff_face_types``. The report
-of two revision folders is built by ``build_change_report``.
+of two revision folders is built by ``build_change_report`` and rendered as
+plain text by ``format_change_report``.
 
 The report is pure data. It reads no file, opens no socket and names no CAD
 system, so it can be written to a manifest and read back without a CAD.
@@ -233,6 +234,29 @@ def build_change_report(parent_dir: Path, candidate_dir: Path) -> ChangeReport:
     )
 
 
+def format_change_report(report: ChangeReport) -> str:
+    """Return a plain-text summary of a change report.
+
+    The summary is compact and deterministic: the same report always gives the
+    same text. A section with nothing in it is left out, so the reader sees
+    only what changed. A report with no change says so on its first line and
+    still lists the warnings and the number of unchanged parameters.
+    """
+    lines: list[str] = []
+    if report.is_empty():
+        lines.append("No geometric or parameter change was detected.")
+    lines.extend(_triple_section("Changed parameters:", report.param_changes))
+    lines.extend(_text_section("Added parameters:", report.params_added))
+    lines.extend(_text_section("Removed parameters:", report.params_removed))
+    lines.extend(_triple_section("Measured changes:", report.fact_changes))
+    lines.extend(_triple_section("Faces by type:", report.face_type_changes))
+    lines.extend(_text_section("New DFM findings:", report.dfm_new))
+    lines.extend(_text_section("Resolved DFM findings:", report.dfm_resolved))
+    lines.extend(_text_section("Warnings:", report.warnings))
+    lines.append(f"Unchanged parameters: {len(report.params_unchanged)}")
+    return "\n".join(lines)
+
+
 def _text_triples(entries: Any, key: str) -> tuple[tuple[str, str, str], ...]:
     """Return the (name, before, after) triples of one field."""
     triples = []
@@ -391,3 +415,23 @@ def _inspect_revision(label: str, revision_dir: Path) -> _Revision:
         raise ValueError(
             f"the STEP file of the {label} revision cannot be read: {exc}") from exc
     return _Revision(source=source, report=report, faces=faces)
+
+
+def _triple_section(heading: str, entries: tuple[Any, ...]) -> list[str]:
+    """Return the lines of a section of (name, before, after) triples."""
+    if not entries:
+        return []
+    lines = [heading]
+    for name, before, after in entries:
+        lines.append(f"  {name}  {before} -> {after}")
+    return lines
+
+
+def _text_section(heading: str, entries: tuple[Any, ...]) -> list[str]:
+    """Return the lines of a section of plain names."""
+    if not entries:
+        return []
+    lines = [heading]
+    for entry in entries:
+        lines.append(f"  {entry}")
+    return lines
