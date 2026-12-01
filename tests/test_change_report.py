@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from aturb.agent.change_report import ChangeReport
+from aturb.agent.change_report import ChangeReport, diff_params
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = REPO_ROOT / "aturb" / "agent" / "change_report.py"
@@ -167,3 +167,96 @@ def test_the_module_imports_no_cad_library():
     assert not any(name.split(".")[0] in {
                    "build123d", "OCP"} for name in imported)
     assert not any(name.startswith("aturb.verify") for name in imported)
+
+
+def _source(*lines: str) -> str:
+    """Return a part source whose parameter block holds the given lines."""
+    return "# --- PARAMS ---\n" + "\n".join(lines) + "\n# --- END PARAMS ---\n"
+
+
+def test_a_changed_parameter_is_reported():
+    """A parameter whose value changed is reported with both values."""
+    before = _source("LENGTH_MM = 120.0", "WIDTH_MM = 60.0")
+    after = _source("LENGTH_MM = 140.0", "WIDTH_MM = 60.0")
+
+    assert diff_params(before, after) == (
+        (("LENGTH_MM", "120.0", "140.0"),), (), (), ("WIDTH_MM",))
+
+
+def test_the_results_are_sorted_by_name():
+    """Every result is sorted by parameter name."""
+    before = _source("Z_MM = 1.0", "A_MM = 1.0", "M_MM = 1.0")
+    after = _source("Z_MM = 2.0", "A_MM = 2.0", "M_MM = 1.0")
+
+    assert diff_params(before, after) == (
+        (("A_MM", "1.0", "2.0"), ("Z_MM", "1.0", "2.0")), (), (), ("M_MM",))
+
+
+@pytest.mark.parametrize("after_value", ["10", " 10.0 "])
+def test_the_same_number_is_not_a_change(after_value):
+    """Two spellings of the same number are not a change."""
+    before = _source("A_MM = 10.0")
+
+    assert diff_params(before, _source(f"A_MM = {after_value}")) == (
+        (), (), (), ("A_MM",))
+
+
+@pytest.mark.parametrize("after_value,expected", [
+    ("10.0000000005", ((), (), (), ("A_MM",))),
+    ("10.00000001", ((("A_MM", "10.0", "10.00000001"),), (), (), ())),
+])
+def test_a_numeric_difference_is_measured_against_the_tolerance(
+        after_value, expected):
+    """A numeric difference below the tolerance is not a change."""
+    before = _source("A_MM = 10.0")
+
+    assert diff_params(before, _source(f"A_MM = {after_value}")) == expected
+
+
+@pytest.mark.parametrize("before_value,after_value,expected", [
+    ("'a plate'", "'a plate'", ((), (), (), ("A",))),
+    ("'a plate'", "'another plate'",
+     ((("A", "'a plate'", "'another plate'"),), (), (), ())),
+    ("LENGTH_MM * 2", "LENGTH_MM * 2", ((), (), (), ("A",))),
+    ("LENGTH_MM * 2", "LENGTH_MM * 3",
+     ((("A", "LENGTH_MM * 2", "LENGTH_MM * 3"),), (), (), ())),
+])
+def test_a_value_that_is_not_a_number_is_compared_as_text(
+        before_value, after_value, expected):
+    """A value that is not a number is compared as text."""
+    before = _source(f"A = {before_value}")
+    after = _source(f"A = {after_value}")
+
+    assert diff_params(before, after) == expected
+
+
+@pytest.mark.parametrize("before,after,expected", [
+    (_source("GONE_MM = 1.0", "KEPT_MM = 2.0"),
+     _source("KEPT_MM = 2.0", "NEW_MM = 3.0"),
+     ((), ("NEW_MM",), ("GONE_MM",), ("KEPT_MM",))),
+    (_source("A_MM = 1.0"), "x = 1\n", ((), (), ("A_MM",), ())),
+])
+def test_a_parameter_that_came_or_went_is_reported(before, after, expected):
+    """A parameter that came and one that went are reported apart."""
+    assert diff_params(before, after) == expected
+
+
+def test_identical_sources_hold_no_difference():
+    """Two identical sources hold no difference."""
+    source = _source("A_MM = 1.0", "B_MM = 2.0")
+
+    assert diff_params(source, source) == ((), (), (), ("A_MM", "B_MM"))
+
+
+@pytest.mark.parametrize("source", ["", "x = 1\n", "# --- PARAMS ---\nA_MM = 1\n"])
+def test_a_source_without_a_complete_parameter_block_holds_nothing(source):
+    """A source without a complete parameter block holds no parameter."""
+    assert diff_params(source, source) == ((), (), (), ())
+
+
+def test_a_name_held_twice_keeps_its_last_value():
+    """A name the block holds twice keeps the value of the last assignment."""
+    before = _source("A_MM = 1.0", "A_MM = 2.0")
+
+    assert diff_params(before, _source("A_MM = 2.0")) == (
+        (), (), (), ("A_MM",))

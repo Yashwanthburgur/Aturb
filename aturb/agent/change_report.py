@@ -5,15 +5,23 @@ of the differences: the parameters that changed, the measured facts that
 changed, the face counts that changed and the advisory findings that came or
 went.
 
+The parameter blocks of two sources are compared by ``diff_params``, which
+reads the blocks as text and never runs the code of a part file.
+
 The report is pure data. It reads no file, opens no socket and names no CAD
 system, so it can be written to a manifest and read back without a CAD.
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from aturb.agent.params import ParamEntry, extract_params
+
+PARAM_FLOAT_TOL = 1e-9  # starting default
 
 
 @dataclass(frozen=True)
@@ -94,6 +102,42 @@ class ChangeReport:
         )
 
 
+def diff_params(
+    before_source: str,
+    after_source: str,
+) -> tuple[
+    tuple[tuple[str, str, str], ...],
+    tuple[str, ...],
+    tuple[str, ...],
+    tuple[str, ...],
+]:
+    """Return the parameter differences between two part sources.
+
+    The result is the (changes, added, removed, unchanged) tuple. A change is
+    a (name, before, after) triple of the stripped values, and the three name
+    tuples hold the names of the parameters that came, went or stayed. Every
+    tuple is sorted by parameter name.
+
+    Two values that are the same number are the same value, so ``10.0`` and
+    ``10`` are not a change, and neither is a difference below
+    ``PARAM_FLOAT_TOL``. A value that is not a number is compared as text.
+    """
+    before = _by_name(extract_params(before_source))
+    after = _by_name(extract_params(after_source))
+    changes: list[tuple[str, str, str]] = []
+    unchanged: list[str] = []
+    for name in sorted(before.keys() & after.keys()):
+        old = before[name].strip()
+        new = after[name].strip()
+        if _values_differ(old, new):
+            changes.append((name, old, new))
+        else:
+            unchanged.append(name)
+    added = tuple(sorted(after.keys() - before.keys()))
+    removed = tuple(sorted(before.keys() - after.keys()))
+    return (tuple(changes), added, removed, tuple(unchanged))
+
+
 def _text_triples(entries: Any, key: str) -> tuple[tuple[str, str, str], ...]:
     """Return the (name, before, after) triples of one field."""
     triples = []
@@ -142,3 +186,37 @@ def _three_values(entry: Any, key: str) -> tuple[Any, Any, Any]:
         raise ValueError(
             f"every entry of {key} must hold three values, got {len(values)}")
     return values
+
+
+def _by_name(entries: tuple[ParamEntry, ...]) -> dict[str, str]:
+    """Return the value of every parameter, keyed by its name.
+
+    A name the block holds twice keeps its last value, because the block is
+    read from the top down and the last assignment is the one in force.
+    """
+    return {entry.name: entry.value for entry in entries}
+
+
+def _values_differ(before: str, after: str) -> bool:
+    """True when two parameter values are not the same value.
+
+    Two numbers are the same value when they differ by no more than
+    ``PARAM_FLOAT_TOL``. A value that is not a number is the same value when
+    its text is the same.
+    """
+    if before == after:
+        return False
+    old = _finite_float(before)
+    new = _finite_float(after)
+    if old is None or new is None:
+        return True
+    return abs(old - new) > PARAM_FLOAT_TOL
+
+
+def _finite_float(text: str) -> float | None:
+    """Return a value as a finite number, or None when it is not one."""
+    try:
+        number = float(text)
+    except ValueError:
+        return None
+    return number if math.isfinite(number) else None
