@@ -251,6 +251,8 @@ def test_the_engineering_facts_follow_the_active_revision(tmp_path, monkeypatch)
         assert payload["engineering"]["min_hole_spacing_mm"] == 70.0
         code, answer = _post(server, "/api/edit", {"instruction": INSTRUCTION})
         assert code == 200, answer
+        code, answer = _post(server, "/api/approve", {"revision_id": "r0002"})
+        assert code == 200, answer
         status, payload = _get(server, "/api/manifest")
         assert status == 200
         assert payload["engineering"]["min_hole_spacing_mm"] == 70.0

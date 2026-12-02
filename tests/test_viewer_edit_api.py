@@ -162,6 +162,14 @@ def _rollback(server: ViewerServer, revision_id: str) -> tuple[int, dict]:
     return status, json.loads(payload)
 
 
+def _approve(server: ViewerServer, revision_id: str) -> tuple[int, dict]:
+    """Post one approval to the server and return the status and the answer."""
+    body = json.dumps({"revision_id": revision_id}).encode("utf-8")
+    status, payload = _post(server, host=f"127.0.0.1:{server.bound_port}",
+                            body=body, path="/api/approve")
+    return status, json.loads(payload)
+
+
 def _history(server: ViewerServer) -> dict:
     """Return the revision history the server answers."""
     code, _, raw = _get(server, "/api/history")
@@ -205,8 +213,8 @@ def test_the_history_of_a_workspace_without_revisions(tmp_path, fail, editable):
     assert answer["revisions"] == []
 
 
-def test_an_edit_bootstraps_a_history_and_promotes_a_revision(tmp_path, monkeypatch):
-    """A local edit builds r0002 and the viewer follows it."""
+def test_an_edit_bootstraps_a_history_and_waits_for_approval(tmp_path, monkeypatch):
+    """A local edit builds r0002 and waits for the approval of the browser."""
     monkeypatch.setenv("ATURB_AGENT_API_KEY", SECRET)
     workspace = _workspace(tmp_path)
     service = _service()
@@ -214,24 +222,24 @@ def test_an_edit_bootstraps_a_history_and_promotes_a_revision(tmp_path, monkeypa
                   rollback_handler=service.rollback) as server:
         status, answer = _edit(server)
         assert status == 200
-        assert answer["promoted"] is True
-        assert answer["status"] == "ok"
+        assert answer["promoted"] is False
+        assert answer["status"] == "pending"
         assert answer["revision_id"] == "r0002"
         assert answer["parent_revision"] == "r0001"
-        assert answer["active_revision"] == "r0002"
+        assert answer["active_revision"] == "r0001"
         assert answer["stop_reason"] == "built"
         assert answer["attempts"] == 1
         assert answer["error"] == ""
-        assert server.workspace.active_revision == "r0002"
+        assert server.workspace.active_revision == "r0001"
         assert server.workspace.root == (
-            workspace / "revisions" / "r0002").resolve()
+            workspace / "revisions" / "r0001").resolve()
         assert _manifest(server)["status"] == "ok"
         code, _, raw = _get(server, "/api/mesh")
         assert code == 200
         assert json.loads(raw)["vertex_count"] > 0
         history = _history(server)
         assert history["has_history"] is True
-        assert history["active_revision"] == "r0002"
+        assert history["active_revision"] == "r0001"
         assert [entry["id"]
                 for entry in history["revisions"]] == ["r0001", "r0002"]
         assert history["revisions"][1]["kind"] == "edit"
@@ -245,7 +253,8 @@ def test_a_failed_edit_keeps_the_active_revision(tmp_path, monkeypatch):
     service = _service(_FakeClient([GOOD, BAD]), max_attempts=1)
     with _serving(workspace, edit_handler=service.edit,
                   rollback_handler=service.rollback) as server:
-        assert _edit(server)[1]["active_revision"] == "r0002"
+        assert _edit(server)[1]["active_revision"] == "r0001"
+        assert _approve(server, "r0002")[1]["active_revision"] == "r0002"
         status, answer = _edit(server, "Break it")
         assert status == 200
         assert answer["promoted"] is False
@@ -271,7 +280,8 @@ def test_a_rollback_selects_an_earlier_revision(tmp_path, monkeypatch):
     service = _service(_FakeClient([GOOD, BAD]), max_attempts=1)
     with _serving(workspace, edit_handler=service.edit,
                   rollback_handler=service.rollback) as server:
-        assert _edit(server)[1]["active_revision"] == "r0002"
+        assert _edit(server)[1]["active_revision"] == "r0001"
+        assert _approve(server, "r0002")[1]["active_revision"] == "r0002"
         assert _edit(server, "Break it")[1]["active_revision"] == "r0002"
         for revision in ("r0003", "r9999"):
             status, answer = _rollback(server, revision)
@@ -312,7 +322,8 @@ def test_a_revisioned_workspace_opens_on_its_active_revision(tmp_path, monkeypat
     service = _service()
     with _serving(workspace, edit_handler=service.edit,
                   rollback_handler=service.rollback) as server:
-        assert _edit(server)[1]["active_revision"] == "r0002"
+        assert _edit(server)[1]["active_revision"] == "r0001"
+        assert _approve(server, "r0002")[1]["active_revision"] == "r0002"
         assert _rollback(server, "r0001")[1]["active_revision"] == "r0001"
     loaded = load_workspace(workspace)
     assert loaded.active_revision == "r0001"

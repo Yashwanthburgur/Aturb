@@ -1,13 +1,14 @@
-"""The history, edit and rollback endpoints of the viewer client.
+"""The history, edit, approval and rollback endpoints of the viewer client.
 
 The module holds the serialization of a revision history, the safe reading of
-the two mutating request bodies, and the server-side service that edits a
-workspace and rolls a revision back. The service calls the expectation-free
-edit of the core, so the viewer never reimplements the generation path. The
-configuration, the pack, the runner and the model client are resolved when a
-request arrives, never when the viewer starts, so a read-only viewer needs
-neither a configuration nor a credential. Every answer is sanitized: the paths
-of the host are stripped and the credential of the environment is redacted.
+the mutating request bodies, and the server-side service that edits a
+workspace, approves or rejects a pending revision and rolls a revision back.
+The service calls the expectation-free edit of the core, so the viewer never
+reimplements the generation path. The configuration, the pack, the runner and
+the model client are resolved when a request arrives, never when the viewer
+starts, so a read-only viewer needs neither a configuration nor a credential.
+Every answer is sanitized: the paths of the host are stripped and the
+credential of the environment is redacted.
 """
 
 from __future__ import annotations
@@ -18,18 +19,25 @@ from dataclasses import dataclass
 from email.message import Message
 from io import BufferedIOBase
 from pathlib import Path
+from typing import cast
 
+from aturb.agent.change_report import format_change_report, read_change_report
 from aturb.agent.config import agent_settings, read_api_key
 from aturb.agent.model import HttpModelClient
 from aturb.agent.revisions import (
     RevisionError,
+    WorkspaceHistory,
+    approve_revision,
     is_verified_manifest,
     load_history,
+    pending_revision,
+    reject_revision,
     rollback_revision,
 )
 from aturb.agent.types import ModelClient
 from aturb.config import active_pack, load_config, timeout_s
 from aturb.packs import default_packs_root, discover, load_runner
+from aturb.workspace.paths import PathEscapeError, resolve_inside
 from clients.viewer.generate_api import validate_local_request
 from clients.viewer.http_utils import (
     MAX_BODY_BYTES as MAX_BODY_BYTES,
@@ -46,13 +54,19 @@ from clients.viewer.workspace import LoadedWorkspace, load_workspace
 HISTORY_FILE_NAME = "history.toml"
 NO_EDIT_HANDLER = "editing is not available"
 NO_ROLLBACK_HANDLER = "rollback is not available"
+NO_APPROVAL_HANDLER = "approval is not available"
+NO_REJECTION_HANDLER = "rejection is not available"
 BUSY_MESSAGE = "another edit is already running"
 ROLLBACK_REFUSED = "the revision cannot be selected"
+APPROVAL_REFUSED = "the revision cannot be approved"
+REJECTION_REFUSED = "the revision cannot be rejected"
 UNANSWERED = "the request could not be answered"
 
 EditHandler = Callable[[LoadedWorkspace, str],
                        tuple[LoadedWorkspace | None, dict]]
 RollbackHandler = Callable[[LoadedWorkspace, str],
+                           tuple[LoadedWorkspace, dict]]
+ApprovalHandler = Callable[[LoadedWorkspace, str],
                            tuple[LoadedWorkspace, dict]]
 
 
@@ -79,6 +93,20 @@ def read_rollback_revision(headers: Message[str, str], rfile: BufferedIOBase,
                        NO_ROLLBACK_HANDLER)
 
 
+def read_approval_revision(headers: Message[str, str], rfile: BufferedIOBase,
+                           bound_port: int, handler: ApprovalHandler | None) -> str:
+    """Read the revision id of one approval request, or refuse the request."""
+    return _read_field(headers, rfile, bound_port, handler, "revision_id",
+                       NO_APPROVAL_HANDLER)
+
+
+def read_rejection_revision(headers: Message[str, str], rfile: BufferedIOBase,
+                            bound_port: int, handler: ApprovalHandler | None) -> str:
+    """Read the revision id of one rejection request, or refuse the request."""
+    return _read_field(headers, rfile, bound_port, handler, "revision_id",
+                       NO_REJECTION_HANDLER)
+
+
 def run_edit(handler: EditHandler | None, workspace: LoadedWorkspace,
              instruction: str) -> EditOutcome:
     """Run one edit and return what the endpoint answers.
@@ -94,10 +122,40 @@ def run_rollback(handler: RollbackHandler | None, workspace: LoadedWorkspace,
     return _run(handler, workspace, revision_id, NO_ROLLBACK_HANDLER)
 
 
+def run_approval(handler: ApprovalHandler | None, workspace: LoadedWorkspace,
+                 revision_id: str) -> EditOutcome:
+    """Run one approval and return what the endpoint answers."""
+    return _run(handler, workspace, revision_id, NO_APPROVAL_HANDLER)
+
+
+def run_rejection(handler: ApprovalHandler | None, workspace: LoadedWorkspace,
+                  revision_id: str) -> EditOutcome:
+    """Run one rejection and return what the endpoint answers."""
+    return _run(handler, workspace, revision_id, NO_REJECTION_HANDLER)
+
+
+def service_method(handler: object, name: str) -> ApprovalHandler | None:
+    """Return a method of the service that owns a handler, or None.
+
+    The viewer is started with the bound methods of the edit service, so the
+    approval and the rejection are the methods of that same service. A handler
+    that is not a method of a service has neither of them.
+    """
+    owner = getattr(handler, "__self__", None)
+    method = getattr(owner, name, None)
+    if not callable(method):
+        return None
+    return cast("ApprovalHandler", method)
+
+
 def read_history_payload(workspace: LoadedWorkspace) -> dict:
     """Return the revision history of a workspace as a JSON-ready payload.
 
     The payload names no path of the host, only the fields of the revisions.
+    The revision that waits for the approval and its change report are part of
+    it, so a browser that reloads finds the approval that waits for it. A
+    workspace without a history has no pending revision, so its payload keeps
+    the fields it always had.
     """
     root = Path(workspace.history_root or workspace.root)
     if (root / HISTORY_FILE_NAME).is_file():
@@ -105,20 +163,24 @@ def read_history_payload(workspace: LoadedWorkspace) -> dict:
             history = load_history(root)
         except RevisionError:
             return {"has_history": True, "active_revision": None,
-                    "editable": False, "revisions": []}
+                    "editable": False, "revisions": [],
+                    "pending_revision": None, "pending_change_report": None,
+                    "pending_report_text": ""}
         return {"has_history": True, "active_revision": history.active_revision,
-                "editable": True, "revisions": [_revision(e) for e in history.revisions]}
+                "editable": True,
+                "revisions": [_revision(e) for e in history.revisions],
+                **_pending_fields(root, history)}
     return {"has_history": False, "active_revision": None,
             "editable": is_verified_manifest(workspace.manifest),
             "revisions": []}
 
 
 class EditService:
-    """The server-side edit and rollback service of the viewer.
+    """The server-side edit, approval and rollback service of the viewer.
 
     The seams are resolved when a request arrives, never when the viewer
     starts. One edit runs at a time and the lock is the one of the generation
-    service, so a generation, an edit and a rollback never race.
+    service, so a generation, an edit, an approval and a rollback never race.
     """
 
     def __init__(self, *, config_loader: Callable[[], dict] = load_config,
@@ -140,9 +202,10 @@ class EditService:
              ) -> tuple[LoadedWorkspace | None, dict]:
         """Edit the active revision of a workspace and return the outcome.
 
-        The workspace is reloaded after the edit, so the viewer follows the
-        active revision: the new one when the edit verified, the last verified
-        one when it did not.
+        The new revision waits for the approval of the browser, so the active
+        revision stays put until it is approved. The workspace is reloaded
+        after the edit, so the viewer follows the active revision: the last
+        verified one while the new one waits for its approval.
         """
         if not isinstance(instruction, str) or not instruction.strip():
             raise ApiError(400, "the instruction is empty")
@@ -164,6 +227,26 @@ class EditService:
             return self._rollback(workspace, revision_id.strip())
         finally:
             self._lock.release()
+
+    def approve(self, workspace: LoadedWorkspace, revision_id: str
+                ) -> tuple[LoadedWorkspace, dict]:
+        """Approve the pending revision and make it the active one.
+
+        The revision folder is never touched: only the history changes, so the
+        viewer follows the approved revision at once.
+        """
+        return self._decide(workspace, revision_id, approve_revision,
+                            "approved", APPROVAL_REFUSED)
+
+    def reject(self, workspace: LoadedWorkspace, revision_id: str
+               ) -> tuple[LoadedWorkspace, dict]:
+        """Reject the pending revision and keep the active revision as it is.
+
+        The revision folder stays on disk: a rejected revision is never
+        deleted.
+        """
+        return self._decide(workspace, revision_id, reject_revision,
+                            "rejected", REJECTION_REFUSED)
 
     def _edit(self, workspace: LoadedWorkspace, instruction: str
               ) -> tuple[LoadedWorkspace | None, dict]:
@@ -191,21 +274,24 @@ class EditService:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
         try:
             result = edit_part(base_root, instruction, client, runner, settings,
-                               manifests[name], seconds)
+                               manifests[name], seconds, require_approval=True)
         except RevisionError as exc:
-            raise ApiError(409, sanitize_message(str(exc), settings)) from None
+            raise ApiError(422, sanitize_message(str(exc), settings)) from None
         except Exception as exc:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
         try:
             loaded = load_workspace(base_root)
         except Exception as exc:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
+        report = result.change_report
         payload = {"revision_id": result.revision_id,
                    "parent_revision": result.parent_revision,
                    "active_revision": result.active_revision, "promoted": result.promoted,
                    "status": result.status, "stop_reason": result.generate.stop_reason,
                    "attempts": result.generate.attempts,
-                   "error": sanitize_message(result.error, settings)}
+                   "error": sanitize_message(result.error, settings),
+                   "change_report": report.to_dict() if report is not None else None,
+                   "report_text": format_change_report(report) if report is not None else ""}
         return loaded, payload
 
     def _load_config(self) -> dict:
@@ -225,7 +311,8 @@ class EditService:
         try:
             rollback_revision(base_root, revision_id)
         except RevisionError:
-            raise ApiError(400, ROLLBACK_REFUSED) from None
+            raise ApiError(422 if _has_pending(base_root) else 400,
+                           ROLLBACK_REFUSED) from None
         except Exception:
             raise ApiError(422, ROLLBACK_REFUSED) from None
         try:
@@ -233,6 +320,38 @@ class EditService:
         except Exception:
             raise ApiError(422, ROLLBACK_REFUSED) from None
         return loaded, read_history_payload(loaded)
+
+    def _decide(self, workspace: LoadedWorkspace, revision_id: str,
+                decide: Callable[[Path, str], WorkspaceHistory], status: str,
+                refused: str) -> tuple[LoadedWorkspace, dict]:
+        """Approve or reject one pending revision and reload the workspace.
+
+        The lock is the one of the edit, so an approval never races an edit.
+        A revision that is not waiting for approval is refused with 422, and
+        the answer names no path of the host.
+        """
+        if not isinstance(revision_id, str) or not revision_id.strip():
+            raise ApiError(400, "the revision id is empty")
+        if not self._lock.acquire(blocking=False):
+            raise ApiError(409, BUSY_MESSAGE)
+        try:
+            base_root = _base_root(workspace)
+            try:
+                decide(base_root, revision_id.strip())
+            except RevisionError:
+                raise ApiError(422, refused) from None
+            except Exception:
+                raise ApiError(422, refused) from None
+            try:
+                loaded = load_workspace(base_root)
+            except Exception:
+                raise ApiError(422, refused) from None
+            payload = {"status": status, "revision_id": revision_id.strip(),
+                       "active_revision": loaded.active_revision}
+            payload.update(read_history_payload(loaded))
+            return loaded, payload
+        finally:
+            self._lock.release()
 
 
 def _read_field(headers: Message[str, str], rfile: BufferedIOBase, bound_port: int,
@@ -267,6 +386,42 @@ def _run(handler: EditHandler | RollbackHandler | None, workspace: LoadedWorkspa
     except Exception:
         return EditOutcome(500, {"error": UNANSWERED})
     return EditOutcome(200, payload, loaded)
+
+
+def _pending_fields(root: Path, history: WorkspaceHistory) -> dict:
+    """Return the pending revision and its change report of a history.
+
+    A history that holds more than one pending revision is inconsistent and a
+    report that cannot be read is advisory: neither stops the history, and
+    neither names a path of the host.
+    """
+    empty = {"pending_revision": None, "pending_change_report": None,
+             "pending_report_text": ""}
+    try:
+        pending = pending_revision(history)
+    except RevisionError:
+        return empty
+    if pending is None:
+        return empty
+    try:
+        report = read_change_report(resolve_inside(root, pending.rel_dir))
+    except (RevisionError, PathEscapeError, OSError):
+        return {"pending_revision": pending.id, "pending_change_report": None,
+                "pending_report_text": ""}
+    if report is None:
+        return {"pending_revision": pending.id, "pending_change_report": None,
+                "pending_report_text": ""}
+    return {"pending_revision": pending.id,
+            "pending_change_report": report.to_dict(),
+            "pending_report_text": format_change_report(report)}
+
+
+def _has_pending(base_root: Path) -> bool:
+    """True when a revision of the history waits for approval."""
+    try:
+        return pending_revision(load_history(base_root)) is not None
+    except RevisionError:
+        return False
 
 
 def _revision(entry) -> dict:

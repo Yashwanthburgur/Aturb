@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
@@ -22,12 +22,18 @@ from clients.viewer import assembly_edit_api
 from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
 from clients.viewer.edit_api import (
     EditHandler,
+    EditOutcome,
     RollbackHandler,
+    read_approval_revision,
     read_edit_instruction,
     read_history_payload,
+    read_rejection_revision,
     read_rollback_revision,
+    run_approval,
     run_edit,
+    run_rejection,
     run_rollback,
+    service_method,
 )
 from clients.viewer.generate_api import (
     ApiError,
@@ -64,6 +70,8 @@ GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
 ROLLBACK_PATH = "/api/rollback"
+APPROVE_PATH = "/api/approve"
+REJECT_PATH = "/api/reject"
 ASSEMBLY_HISTORY_PATH = "/api/assembly/history"
 ASSEMBLY_EDIT_PATH = "/api/assembly/edit"
 ASSEMBLY_ROLLBACK_PATH = "/api/assembly/rollback"
@@ -191,10 +199,11 @@ class ViewerHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         """Answer one mutating request.
 
-        The generation, the edit and the rollback endpoints exist. The local
-        host and the local origin are checked before the body is read, so a
-        request from another page never reaches a service. A refused request
-        closes the connection, because its body is never read.
+        The generation, the edit, the approval, the rejection and the
+        rollback endpoints exist. The local host and the local origin are
+        checked before the body is read, so a request from another page never
+        reaches a service. A refused request closes the connection, because
+        its body is never read.
         """
         self._responded = False
         try:
@@ -212,12 +221,17 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 outcome = run_edit(
                     self.viewer.edit_handler, self.viewer.workspace, instruction)
             elif path == ROLLBACK_PATH:
-                revision_id = read_rollback_revision(
-                    self.headers, self.rfile, self.viewer.bound_port,
+                outcome = self._revision_outcome(
+                    read_rollback_revision, run_rollback,
                     self.viewer.rollback_handler)
-                outcome = run_rollback(
-                    self.viewer.rollback_handler, self.viewer.workspace,
-                    revision_id)
+            elif path == APPROVE_PATH:
+                outcome = self._revision_outcome(
+                    read_approval_revision, run_approval,
+                    self.viewer.approve_handler)
+            elif path == REJECT_PATH:
+                outcome = self._revision_outcome(
+                    read_rejection_revision, run_rejection,
+                    self.viewer.reject_handler)
             elif path == ASSEMBLY_EDIT_PATH:
                 service = cast("assembly_edit_api.AssemblyEditService",
                                self.viewer.assembly_edit_service)
@@ -244,6 +258,14 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if not self._responded:
                 self._send_json(
                     500, {"error": "the request could not be answered"})
+
+    def _revision_outcome(self, reader: Callable[..., str],
+                          runner: Callable[..., EditOutcome],
+                          handler: object | None) -> EditOutcome:
+        """Read one revision id and run the service that acts on it."""
+        revision_id = reader(self.headers, self.rfile,
+                             self.viewer.bound_port, handler)
+        return runner(handler, self.viewer.workspace, revision_id)
 
     def _serve_asset(self, name: str) -> None:
         """Serve one bundled browser asset by name."""
@@ -352,8 +374,8 @@ class ViewerServer(ThreadingHTTPServer):
     """The loopback-only HTTP server of the viewer.
 
     It holds the open workspace, the directory of the bundled browser assets
-    and the optional generation, edit and rollback services. The workspace can
-    be swapped while the server runs.
+    and the optional generation, edit, approval and rollback services. The
+    workspace can be swapped while the server runs.
     """
 
     daemon_threads = True
@@ -372,6 +394,8 @@ class ViewerServer(ThreadingHTTPServer):
         self.generate_handler = generate_handler
         self.edit_handler = edit_handler
         self.rollback_handler = rollback_handler
+        self.approve_handler = service_method(edit_handler, "approve")
+        self.reject_handler = service_method(edit_handler, "reject")
         self.assembly_edit_service = assembly_edit_service
         super().__init__((_check_loopback(host), port), ViewerHandler)
 
