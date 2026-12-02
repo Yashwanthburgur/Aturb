@@ -20,6 +20,7 @@
   var list = null;
   var note = null;
   var busy = false;
+  var pendingId = null;
 
   function byId(id) {
     return document.getElementById(id);
@@ -85,12 +86,15 @@
   }
   function entry(revision, active) {
     var id = String(revision.id || "");
-    var ok = String(revision.status || "") === "ok";
+    var status = String(revision.status || "");
+    var ok = status === "ok";
     var item = add("li", "history-item", "");
     var head = add("div", "history-head", "");
     head.appendChild(add("span", "history-id", id));
-    var mark = id === active ? "active" : ok ? "ok" : "error";
-    head.appendChild(badge(mark, ok ? "badge badge-ok" : "badge badge-error"));
+    var mark = id === active ? "active" : status || "unknown";
+    var markClass = ok ? "badge badge-ok"
+      : status === "pending" ? "badge badge-pending" : "badge badge-error";
+    head.appendChild(badge(mark, markClass));
     head.appendChild(add("span", "badge", String(revision.kind || "")));
     item.appendChild(head);
     item.appendChild(add("p", "history-instruction", summarize(revision)));
@@ -113,6 +117,8 @@
     }
     clear(list);
     var revisions = Array.isArray(state.revisions) ? state.revisions : [];
+    pendingId = state.pending_revision ? String(state.pending_revision) : null;
+    applyPending(pendingId, state.pending_report_text);
     if (state.has_history !== true) {
       panel.hidden = true;
       setNote("");
@@ -132,6 +138,16 @@
       .forEach(function (revision) {
         list.appendChild(entry(revision, active));
       });
+    setButtonsDisabled(pendingId !== null);
+  }
+  function applyPending(revisionId, reportText) {
+    var approval = global.AturbApproval;
+    if (!approval) { return; }
+    if (revisionId) {
+      if (typeof approval.show === "function") { approval.show(revisionId, reportText); }
+      return;
+    }
+    if (typeof approval.clear === "function") { approval.clear(); }
   }
   function setButtonsDisabled(value) {
     if (!list) {
@@ -169,7 +185,7 @@
       .then(readBody)
       .then(function (result) {
         busy = false;
-        setButtonsDisabled(false);
+        setButtonsDisabled(pendingId !== null);
         if (!result.ok) {
           setNote(
             result.body && result.body.error
@@ -186,7 +202,7 @@
       })
       .catch(function (error) {
         busy = false;
-        setButtonsDisabled(false);
+        setButtonsDisabled(pendingId !== null);
         setNote(String(error && error.message ? error.message : error));
       });
   }

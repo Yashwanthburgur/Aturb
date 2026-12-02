@@ -63,13 +63,24 @@
       <ul class="artifact-list" id="artifact-list"></ul>
     </section>
     <section id="prompt-panel" class="panel-section" hidden></section>
-    <section id="history-panel" class="panel-section" hidden></section>
+    <section id="history-panel" class="panel-section" hidden>
+      <div class="pending-review" id="pending-review" hidden>
+        <h2 class="pending-title" id="pending-title">Pending review</h2>
+        <pre class="pending-report" id="pending-report"></pre>
+        <div class="pending-actions">
+          <button type="button" class="pending-button pending-approve" id="pending-approve">Approve</button>
+          <button type="button" class="pending-button pending-reject" id="pending-reject">Reject</button>
+        </div>
+        <p class="note" id="pending-status" hidden></p>
+      </div>
+    </section>
   </aside>
 </div>
 <script src="/math3d.js"></script>
 <script src="/viewer.js"></script>
 <script src="/assembly.js"></script>
 <script src="/inspector.js"></script>
+<script src="/approval.js"></script>
 <script src="/prompt.js"></script>
 <script src="/history.js"></script>
 </body>

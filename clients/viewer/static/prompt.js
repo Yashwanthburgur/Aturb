@@ -23,6 +23,8 @@
   var NEW_PLACEHOLDER = "A plate 120 mm by 60 mm with two 8 mm holes.";
   var NO_EDIT_HINT =
     "This workspace holds no verified part, so it cannot be edited.";
+  var PENDING_HINT =
+    "A revision waits for approval: approve or reject it before editing again.";
   var style = null;
   var panel = null;
   var input = null;
@@ -32,6 +34,7 @@
   var modeButtons = {};
   var mode = MODE_NEW;
   var busy = false;
+  var pending = false;
 
   function byId(id) {
     return document.getElementById(id);
@@ -121,22 +124,26 @@
 
   function refreshAvailability() {
     var editable = isEditable();
+    var locked = busy || pending;
     if (modeButtons[MODE_EDIT]) {
-      modeButtons[MODE_EDIT].disabled = busy || !editable;
+      modeButtons[MODE_EDIT].disabled = locked || !editable;
     }
     if (button) {
-      button.disabled = busy || (mode === MODE_EDIT && !editable);
+      button.disabled = locked || (mode === MODE_EDIT && !editable);
+    }
+    if (input) {
+      input.disabled = locked;
     }
     if (hintLine) {
-      hintLine.textContent = editable ? "" : NO_EDIT_HINT;
-      hintLine.hidden = editable;
+      var message = pending ? PENDING_HINT : editable ? "" : NO_EDIT_HINT;
+      hintLine.textContent = message;
+      hintLine.hidden = !message;
     }
   }
 
   function setBusy(value) {
     busy = value;
     if (button) {
-      button.disabled = value;
       button.textContent = value
         ? mode === MODE_EDIT
           ? "Editing..."
@@ -144,9 +151,6 @@
         : mode === MODE_EDIT
           ? EDIT_LABEL
           : NEW_LABEL;
-    }
-    if (input) {
-      input.disabled = value;
     }
     refreshAvailability();
   }
@@ -243,28 +247,28 @@
       .then(function (result) {
         setBusy(false);
         var body = result.body || {};
-        if (!body.revision_id) {
-          setStatus(
-            body.error || "the request answered " + result.status,
-            true,
-          );
+        if (!result.ok || !body.revision_id) {
+          setStatus(body.error || "the request answered " + result.status, true);
+          return;
+        }
+        if (body.status === "pending") {
+          setStatus("Revision " + body.revision_id + " waits for approval.", false);
+          var approval = global.AturbApproval;
+          if (approval) { approval.show(body.revision_id, body.report_text); }
+          var history = global.AturbHistory;
+          if (history) { history.reload(); }
           return;
         }
         if (body.promoted) {
           setStatus(
-            "Revision " +
-              body.active_revision +
-              " active (" +
-              (body.stop_reason || "no reason") +
-              ")",
+            "Revision " + body.active_revision + " active (" +
+            (body.stop_reason || "no reason") + ")",
             false,
           );
         } else {
           setStatus(
-            "Edit failed (" +
-              body.revision_id +
-              ") — active part kept at " +
-              (body.active_revision || "the last verified revision"),
+            "Edit failed (" + body.revision_id + ") — active part kept at " +
+            (body.active_revision || "the last verified revision"),
             true,
           );
         }
@@ -276,7 +280,12 @@
       });
   }
 
-  global.AturbPrompt = { refresh: refreshAvailability };
+  function setPending(value) {
+    pending = value === true;
+    refreshAvailability();
+  }
+
+  global.AturbPrompt = { refresh: refreshAvailability, setPending: setPending, status: setStatus };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", build);
   } else {

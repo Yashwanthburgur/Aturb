@@ -72,14 +72,8 @@ body {
   box-shadow: 0 1px 3px rgba(29, 36, 48, 0.12);
 }
 .tool-button {
-  appearance: none;
-  padding: 6px 11px;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+  appearance: none; padding: 6px 11px; border: 0; background: transparent;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
 }
 .tool-button + .tool-button {
   border-left: 1px solid var(--line);
@@ -171,12 +165,8 @@ body {
   letter-spacing: 0.02em;
 }
 .badge {
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: #eceff3;
-  color: var(--muted);
-  font-size: 11px;
-  text-transform: uppercase;
+  padding: 2px 9px; border-radius: 999px; background: #eceff3;
+  color: var(--muted); font-size: 11px; text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 .badge-ok {
@@ -192,20 +182,12 @@ body {
   border-bottom: 1px solid var(--line);
 }
 .panel-section h2 {
-  margin: 0 0 8px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  margin: 0 0 8px; color: var(--muted); font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.08em;
 }
 .panel-section h3 {
-  margin: 12px 0 5px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  margin: 12px 0 5px; color: var(--muted); font-size: 11px; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.06em;
 }
 .fact-list {
   display: grid;
@@ -256,18 +238,46 @@ body {
   cursor: not-allowed;
 }
 .error-text {
-  margin: 8px 0 0;
-  padding: 7px 9px;
-  border-radius: 4px;
-  background: #f8e6e6;
-  color: var(--error);
-  font-size: 12px;
+  margin: 8px 0 0; padding: 7px 9px; border-radius: 4px;
+  background: #f8e6e6; color: var(--error); font-size: 12px;
   overflow-wrap: anywhere;
 }
 .note {
-  margin: 8px 0 0;
-  color: var(--muted);
-  font-size: 11px;
+  margin: 8px 0 0; color: var(--muted); font-size: 11px;
+}
+.badge-pending {
+  background: #fdf1dc; color: #8a5a12;
+}
+.pending-review {
+  margin-bottom: 10px; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: 6px; background: #f7f9fb;
+}
+.panel-section .pending-title {
+  margin: 0 0 6px; color: var(--ink); font-size: 12px; font-weight: 600;
+  text-transform: none; letter-spacing: 0;
+}
+.pending-report {
+  max-height: 220px; margin: 0; padding: 8px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--panel);
+  font-family: Consolas, "Courier New", monospace; font-size: 11px;
+  line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.pending-actions {
+  display: flex; gap: 6px; margin-top: 8px;
+}
+.pending-button {
+  padding: 5px 12px; border: 1px solid var(--line); border-radius: 4px;
+  background: var(--panel); color: var(--muted); font: inherit; font-size: 12px;
+  cursor: pointer;
+}
+.pending-button:disabled {
+  opacity: 0.55; cursor: default;
+}
+.pending-approve {
+  background: var(--accent); border-color: var(--accent); color: #ffffff;
+}
+.pending-reject {
+  color: var(--error);
 }
 @media (max-width: 900px) {
   .app {
