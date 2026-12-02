@@ -2,14 +2,12 @@
 
 The build and check commands build a part through the active pack: ``build``
 reports the build and ``check`` runs the neutral checks over the exported STEP.
-
 The ``eval`` command runs a whole task set: it builds and scores every task
 folder of the set, writes the results to a dated file and prints one line per
 task and a summary of the run. With the ``--agent`` flag the agent writes the
 candidate of every task first, and the same pipeline scores what it wrote.
 
-The expected values of a part live in ``<project_dir>/expect/<part_id>.toml``.
-They hold numbers only, so the same file judges a part whatever built it.
+The ``edit``, ``approve``, ``reject``, ``history`` and ``rollback`` commands drive the history.
 """
 
 from __future__ import annotations
@@ -18,17 +16,18 @@ import argparse
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from aturb.agent.edit_cli import add_edit_parsers, run_edit_command, run_history_command
 from aturb.agent.generate_cli import add_generate_parser, run_generate_command
 from aturb.assembly.cli import add_assembly_parsers, run_assemble_command, run_edit_assembly_command
 from aturb.config import ConfigError, active_pack, load_config, timeout_s
 from aturb.contract.runner import Runner
 from aturb.contract.types import BuildRequest, BuildResult
 from aturb.packs import PackError, default_packs_root, load_runner
-from aturb.verify.result import CheckResult
 
 if TYPE_CHECKING:
     from aturb.agent.types import ModelClient
     from aturb.evals.result import TaskResult
+    from aturb.verify.result import CheckResult
 
 EXPECT_DIR = "expect"
 RESULTS_DIR_NAME = "results"
@@ -51,6 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--results-dir", default=None)
     evaluate.add_argument("--agent", action="store_true")
     add_generate_parser(sub)
+    add_edit_parsers(sub)
     view = sub.add_parser("view")
     view.add_argument("workspace")
     view.add_argument("--config", default=None)
@@ -60,11 +60,15 @@ def main(argv: list[str] | None = None) -> int:
         return run_view_command(args)
     if args.command == "edit-assembly":
         return run_edit_assembly_command(args)
+    if args.command in ("approve", "reject", "history", "rollback"):
+        return run_history_command(args)
 
     try:
         cfg = load_config(Path(args.config) if args.config else None)
         if args.command == "generate":
             return run_generate_command(args, cfg, default_packs_root(), _model_client)
+        if args.command == "edit":
+            return run_edit_command(args, cfg, default_packs_root(), _model_client)
         name = active_pack(cfg)
         packs_root = default_packs_root()
         runner = load_runner(name, cfg, packs_root)
@@ -95,9 +99,8 @@ def main(argv: list[str] | None = None) -> int:
 
 def _report_success(part_id: str, result: BuildResult) -> int:
     """Print the one-line result of a successful build."""
-    print(
-        f"ok {part_id} {result.duration_ms}ms "
-        f"step={result.artifacts.get('step', '')}")
+    print(f"ok {part_id} {result.duration_ms}ms "
+          f"step={result.artifacts.get('step', '')}")
     return 0
 
 
