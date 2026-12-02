@@ -29,7 +29,7 @@ LOCAL_CONFIG = REPO_ROOT / "aturb.local.toml"
 
 TASK_IDS = tuple(
     sorted(path.name for path in EDITS_DIR.glob("*") if path.is_dir()))
-MIN_TASKS = 5  # starting default
+MIN_TASKS = 11  # starting default
 
 CAD_TERMS = ("freecad", "partdesign", "sketcher", "solidworks", "onshape",
              "openscad", "fcstd")
