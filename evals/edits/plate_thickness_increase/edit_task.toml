@@ -1,0 +1,6 @@
+task_id = "plate_thickness_increase"
+part_id = "plt0001"
+name = "Increase the plate thickness"
+description = "Increase the thickness of the two-hole base plate from 5 mm to 8 mm and keep every other dimension unchanged."
+seed_part = "seed/plt0001_base_plate.py"
+instruction_file = "instruction.md"

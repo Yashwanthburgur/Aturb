@@ -1,0 +1,6 @@
+task_id = "plate_hole_diameter_increase"
+part_id = "plt0003"
+name = "Enlarge the through-holes of the pocketed plate"
+description = "Enlarge the two through-holes of the pocketed base plate from 10 mm to 12 mm and keep every other dimension unchanged."
+seed_part = "seed/plt0003_base_plate_pocket.py"
+instruction_file = "instruction.md"

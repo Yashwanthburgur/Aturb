@@ -1,0 +1,6 @@
+task_id = "flanged_hub_flange_diameter_increase"
+part_id = "hub0001"
+name = "Enlarge the flange of the flanged hub"
+description = "Enlarge the flange of the flanged hub from 80 mm to 90 mm in diameter and keep every other dimension unchanged."
+seed_part = "seed/hub0001_flanged_hub_counterbore.py"
+instruction_file = "instruction.md"

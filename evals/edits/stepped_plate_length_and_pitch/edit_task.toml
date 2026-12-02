@@ -1,0 +1,6 @@
+task_id = "stepped_plate_length_and_pitch"
+part_id = "plt0004"
+name = "Lengthen the stepped plate and widen its hole pitch"
+description = "Lengthen the base of the stepped plate from 120 mm to 140 mm and move the two through-holes from a pitch of 80 mm to a pitch of 100 mm."
+seed_part = "seed/plt0004_stepped_plate.py"
+instruction_file = "instruction.md"

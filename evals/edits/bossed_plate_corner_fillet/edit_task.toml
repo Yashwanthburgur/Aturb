@@ -1,0 +1,6 @@
+task_id = "bossed_plate_corner_fillet"
+part_id = "plt0005"
+name = "Fillet the four outer corners of the bossed plate"
+description = "Add a 4 mm fillet to the four vertical outer corners of the bossed plate and keep every existing dimension unchanged."
+seed_part = "seed/plt0005_bossed_plate_pocket.py"
+instruction_file = "instruction.md"

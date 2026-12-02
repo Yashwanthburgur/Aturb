@@ -1,0 +1,14 @@
+# GENERATED from oracle/ by tools/make_edit_expectations.py — do not edit by hand
+part_id = "plt0003"
+volume_mm3 = 66538.053289
+bbox_size_mm = [120.0, 60.0, 10.0]
+hole_count = 2
+hole_diameters_mm = [12.0, 12.0]
+unchanged_params = ["HOLE_PITCH_MM", "LENGTH_MM", "POCKET_DEPTH_MM", "POCKET_LENGTH_MM", "POCKET_WIDTH_MM", "THICKNESS_MM", "WIDTH_MM"]
+
+[face_types]
+cylinder = 2
+plane = 11
+
+[changed_params]
+HOLE_DIA_MM = "12.0"

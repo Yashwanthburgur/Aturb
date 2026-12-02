@@ -1,0 +1,15 @@
+# GENERATED from oracle/ by tools/make_edit_expectations.py — do not edit by hand
+part_id = "plt0004"
+volume_mm3 = 51973.398284
+bbox_size_mm = [140.0, 60.0, 8.0]
+hole_count = 2
+hole_diameters_mm = [10.0, 10.0]
+unchanged_params = ["BASE_THICKNESS_MM", "BASE_WIDTH_MM", "BOSS_HEIGHT_MM", "BOSS_LENGTH_MM", "BOSS_WIDTH_MM", "FILLET_RADIUS_MM", "HOLE_DIA_MM"]
+
+[face_types]
+cylinder = 6
+plane = 10
+
+[changed_params]
+BASE_LENGTH_MM = "140.0"
+HOLE_PITCH_MM = "100.0"
