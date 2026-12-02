@@ -203,3 +203,74 @@ The expectations are generated from the `oracle/` folder by
 The agent reads the instruction and the starting part. It never reads
 `expected_edit.toml` and it never reads `oracle/`: the evaluator is the only
 reader of the expected values, so the repair feedback cannot leak the answer.
+
+## Multi-step edit chains
+
+A chain is a folder of one part that has to be changed in several ordered
+steps. Every step has its own instruction and its own expected values, and the
+expected values of a step are measured against the part that came before it.
+
+### Layout
+
+```text
+evals/
+  chains/
+    <chain_id>/
+      chain.toml
+      seed/
+        <part file>
+      step_01/
+        instruction.md
+        oracle/
+          <part file>
+        expected_edit.toml
+      step_02/
+        instruction.md
+        oracle/
+          <part file>
+        expected_edit.toml
+```
+
+Every immediate subfolder of `chains/` is one chain. The folder name is the
+chain ID, and the chain file has to repeat it.
+
+### chain.toml — six keys
+
+| key           | meaning                                                |
+| ------------- | ------------------------------------------------------ |
+| `chain_id`    | the name of the chain; it must equal the folder name   |
+| `part_id`     | the part the chain edits; a plain token                |
+| `name`        | a short human-readable title                           |
+| `description` | a human-readable summary of the chain                  |
+| `seed_part`   | the starting part file, relative to the chain folder   |
+| `steps`       | the ordered step folders, relative to the chain folder |
+
+The chain file has exactly these six keys. A missing key, an unknown key, a
+value that is not a non-empty text, a `chain_id` that differs from the folder
+name, a `seed_part` that is not a relative path to an existing file inside the
+chain folder, or a `steps` list that is empty, holds a duplicate, or names a
+folder that is not inside the chain folder makes the chain malformed. The
+loader is [`load_chain_task()`](../aturb/evals/chain_task.py:55).
+
+### The files of a chain
+
+| file                           | meaning                                             |
+| ------------------------------ | --------------------------------------------------- |
+| `seed/<part file>`             | the starting part, copied from a verified task part |
+| `<step_id>/instruction.md`     | the plain-language edit instruction of that step    |
+| `<step_id>/oracle/<part file>` | the hand-edited reference part after steps 1 to i   |
+| `<step_id>/expected_edit.toml` | the expected values of the part after that step     |
+
+The expectation file of a step is generated from the `oracle/` folder of that
+step against the part that came before it: the seed part for the first step and
+the oracle of the previous step for every later one. The generator is
+`tools/make_chain_expectations.py` (T16.16), so the expectations are never
+written by hand. The file holds the same keys as the expectation file of a
+single-part edit task.
+
+### The agent never reads the answer
+
+The agent reads the instruction of a step and the part it starts from. It never
+reads `expected_edit.toml` and it never reads any `oracle/` folder: the
+evaluator is the only reader of the expected values, so the repair feedback
+cannot leak the answer.
