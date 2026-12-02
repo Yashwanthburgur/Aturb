@@ -1,0 +1,6 @@
+task_id = "flanged_hub_bolt_circle_six"
+part_id = "hub0001"
+name = "Add two bolt holes to the flange of the flanged hub"
+description = "Change the bolt circle of the flanged hub from four to six equally spaced through-holes and keep every other dimension unchanged."
+seed_part = "seed/hub0001_flanged_hub_counterbore.py"
+instruction_file = "instruction.md"

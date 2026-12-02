@@ -1,0 +1,15 @@
+# GENERATED from oracle/ by tools/make_edit_expectations.py — do not edit by hand
+part_id = "enc0001"
+volume_mm3 = 79001.681168
+bbox_size_mm = [100.0, 70.0, 30.0]
+hole_count = 4
+hole_diameters_mm = [5.0, 5.0, 5.0, 5.0]
+unchanged_params = ["BOX_HEIGHT_MM", "BOX_LENGTH_MM", "BOX_WIDTH_MM", "CAVITY_DEPTH_MM", "CORNER_FILLET_RADIUS_MM", "FLOOR_HOLE_DIAMETER_MM", "FLOOR_HOLE_POSITIONS_MM", "FLOOR_THICKNESS_MM"]
+
+[face_types]
+cylinder = 8
+plane = 11
+
+[changed_params]
+CAVITY_LENGTH_MM = "90.0"
+CAVITY_WIDTH_MM = "60.0"

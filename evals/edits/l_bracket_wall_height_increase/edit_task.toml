@@ -1,0 +1,6 @@
+task_id = "l_bracket_wall_height_increase"
+part_id = "brk0001"
+name = "Raise the wall of the L-bracket"
+description = "Raise the vertical wall of the L-bracket from 40 mm to 50 mm high and keep every other dimension unchanged."
+seed_part = "seed/brk0001_l_bracket_chamfer.py"
+instruction_file = "instruction.md"

@@ -1,0 +1,6 @@
+task_id = "filleted_plate_three_dimension_resize"
+part_id = "plt0002"
+name = "Resize the filleted plate in all three directions"
+description = "Grow the filleted base plate from 120 mm by 60 mm by 5 mm to 130 mm by 70 mm by 7 mm and keep every other dimension unchanged."
+seed_part = "seed/plt0002_base_plate_fillet.py"
+instruction_file = "instruction.md"

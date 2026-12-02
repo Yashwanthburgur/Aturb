@@ -1,0 +1,6 @@
+task_id = "enclosure_cavity_resize"
+part_id = "enc0001"
+name = "Widen the cavity of the enclosure"
+description = "Grow the internal cavity of the enclosure from 84 mm by 54 mm to 90 mm by 60 mm and keep every other dimension unchanged."
+seed_part = "seed/enc0001_enclosure_housing.py"
+instruction_file = "instruction.md"

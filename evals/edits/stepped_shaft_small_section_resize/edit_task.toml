@@ -1,0 +1,6 @@
+task_id = "stepped_shaft_small_section_resize"
+part_id = "shf0001"
+name = "Resize the small section of the stepped shaft"
+description = "Grow the small coaxial section of the stepped shaft from 16 mm to 20 mm in diameter and from 30 mm to 35 mm in length, and keep the large section unchanged."
+seed_part = "seed/shf0001_stepped_shaft.py"
+instruction_file = "instruction.md"

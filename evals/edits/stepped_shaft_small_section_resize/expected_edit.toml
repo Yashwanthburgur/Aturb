@@ -1,0 +1,15 @@
+# GENERATED from oracle/ by tools/make_edit_expectations.py — do not edit by hand
+part_id = "shf0001"
+volume_mm3 = 25132.741229
+bbox_size_mm = [30.0, 30.0, 55.0]
+hole_count = 0
+hole_diameters_mm = []
+unchanged_params = ["LARGE_DIAMETER_MM", "LARGE_LENGTH_MM"]
+
+[face_types]
+cylinder = 2
+plane = 3
+
+[changed_params]
+SMALL_DIAMETER_MM = "20.0"
+SMALL_LENGTH_MM = "35.0"

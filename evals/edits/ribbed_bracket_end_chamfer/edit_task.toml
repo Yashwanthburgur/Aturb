@@ -1,0 +1,6 @@
+task_id = "ribbed_bracket_end_chamfer"
+part_id = "brk0002"
+name = "Chamfer the free end of the ribbed bracket"
+description = "Add a 2 mm chamfer to the two vertical outer edges of the free end of the ribbed bracket and keep every existing dimension unchanged."
+seed_part = "seed/brk0002_ribbed_l_bracket.py"
+instruction_file = "instruction.md"
