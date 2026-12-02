@@ -26,7 +26,7 @@ INITIAL_REVISION_ID = "r0001"  # starting default
 REVISION_ID_WIDTH = 4  # starting default
 REVISION_ID_RE = re.compile(r"^r[0-9]{4,}$")
 KINDS = ("initial", "edit")
-STATUSES = ("ok", "error")
+STATUSES = ("ok", "error", "pending", "rejected")
 ENTRY_KEYS = ("id", "parent", "kind", "status", "stop_reason", "instruction",
               "attempts", "prompt_version", "rel_dir")
 
@@ -188,10 +188,84 @@ def active_revision_dir(workspace: Path) -> Path:
     return _revision_dir(workspace, _find(history, history.active_revision).rel_dir)
 
 
+def pending_revision(history: WorkspaceHistory) -> RevisionEntry | None:
+    """Return the one revision that waits for approval, or None.
+
+    A history that holds more than one pending revision is inconsistent, so it
+    is refused with the ids of the revisions that conflict. One of them is
+    never picked silently.
+    """
+    pending = [entry for entry in history.revisions if entry.status == "pending"]
+    if not pending:
+        return None
+    if len(pending) > 1:
+        ids = ", ".join(entry.id for entry in pending)
+        raise RevisionError(
+            f"the history holds more than one pending revision: {ids}")
+    return pending[0]
+
+
+def approve_revision(workspace: Path, revision_id: str) -> WorkspaceHistory:
+    """Approve a pending revision and make it the active one.
+
+    The revision must be the one that waits for approval, its parent must be
+    the active revision and its manifest must hold a verified part. The
+    revision folder is never touched: only the history changes.
+    """
+    workspace = Path(workspace)
+    history = load_history(workspace)
+    pending_revision(history)
+    entry = _find(history, revision_id)
+    if entry.status != "pending":
+        raise RevisionError(
+            f"the revision {revision_id!r} is not waiting for approval; "
+            f"its status is {entry.status!r}")
+    if entry.parent != history.active_revision:
+        raise RevisionError(
+            f"the pending revision {revision_id!r} was built from "
+            f"{entry.parent!r}, but the active revision is "
+            f"{history.active_revision!r}")
+    folder = _revision_dir(workspace, entry.rel_dir)
+    manifest = read_manifest(folder / MANIFEST_FILE_NAME)
+    if not is_verified_manifest(manifest):
+        raise RevisionError(
+            f"the revision {revision_id!r} holds no verified part")
+    updated = replace(
+        history, active_revision=revision_id,
+        revisions=_with_status(history.revisions, revision_id, "ok"))
+    write_history(workspace, updated)
+    return updated
+
+
+def reject_revision(workspace: Path, revision_id: str) -> WorkspaceHistory:
+    """Reject a pending revision and keep the active revision as it is.
+
+    The revision folder and every file in it stay on disk: a rejected revision
+    is never deleted.
+    """
+    workspace = Path(workspace)
+    history = load_history(workspace)
+    pending_revision(history)
+    entry = _find(history, revision_id)
+    if entry.status != "pending":
+        raise RevisionError(
+            f"the revision {revision_id!r} is not waiting for approval; "
+            f"its status is {entry.status!r}")
+    updated = replace(
+        history,
+        revisions=_with_status(history.revisions, revision_id, "rejected"))
+    write_history(workspace, updated)
+    return updated
+
+
 def rollback_revision(workspace: Path, revision_id: str) -> WorkspaceHistory:
     """Make a verified revision the active one and keep every later revision."""
     workspace = Path(workspace)
     history = load_history(workspace)
+    pending = pending_revision(history)
+    if pending is not None:
+        raise RevisionError(
+            f"revision {pending.id} is waiting for approval or rejection")
     entry = _find(history, revision_id)
     if entry.status != "ok":
         raise RevisionError(
@@ -237,6 +311,14 @@ def _find(history: WorkspaceHistory, revision_id: str) -> RevisionEntry:
         if entry.id == revision_id:
             return entry
     raise RevisionError(f"the revision {revision_id!r} is not in the history")
+
+
+def _with_status(revisions: tuple[RevisionEntry, ...], revision_id: str,
+                 status: str) -> tuple[RevisionEntry, ...]:
+    """Return the revisions with the status of one of them changed."""
+    return tuple(
+        replace(entry, status=status) if entry.id == revision_id else entry
+        for entry in revisions)
 
 
 def _revision_dir(workspace: Path, rel_dir: str) -> Path:
