@@ -38,8 +38,11 @@ vendor, and not a replacement for an engineer's sign-off.
 6. **The agent never reads the expectation file.** The evaluator is the only
    reader of the expected values, so the repair feedback cannot leak the
    answer.
-7. **Every edit is an immutable revision.** A rollback selects a verified
-   revision and never deletes the later ones.
+7. **Every edit is an immutable revision, and an interactive edit waits for
+   approval.** A rollback selects a verified revision and never deletes the
+   later ones. An interactive edit builds a `pending` revision and becomes the
+   active revision only after an explicit approval; the evaluation paths keep
+   the automatic promotion.
 8. **The viewer is a client.** The core gains no HTML, no CSS, no JavaScript
    and no HTTP server; the client imports the core, never the other way round.
 
@@ -71,10 +74,12 @@ uv run aturb check projects/demo plt0001
 
 ## Commands
 
-Every subcommand accepts `--config`, so one configuration file drives the whole
-tool. The exit codes are the same everywhere: `0` is success, `1` is a failed
-build, a failed check, a failed task or an unsuccessful generation, and `2` is
-a configuration, pack or input error.
+Every command that reads a configuration accepts `--config`, so one
+configuration file drives the whole tool; the four history commands (`approve`,
+`reject`, `history` and `rollback`) read only the workspace and need no
+configuration. The exit codes are the same everywhere: `0` is success, `1` is a
+failed build, a failed check, a failed task, an unsuccessful generation or an
+edit that did not verify, and `2` is a configuration, pack or input error.
 
 | command               | positional arguments                        | options                                                                  | exit codes                                                                            |
 | --------------------- | ------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
@@ -84,11 +89,18 @@ a configuration, pack or input error.
 | `aturb edit-assembly` | `project_dir` `assembly_file` `instruction` | `--config`                                                               | `0` edited and promoted, `1` the edit was refused, `2` config, pack or agent error    |
 | `aturb eval`          | `tasks_dir`                                 | `--config` `--results-dir` `--agent`                                     | `0` every task is `ok`, `1` a task failed or errored, `2` config, pack or input error |
 | `aturb generate`      | `[prompt]`                                  | `--prompt-file` `--out` `--part-id` `--max-attempts` `--config` `--pack` | `0` generated, `1` the generation was unsuccessful, `2` config, pack or input error   |
+| `aturb edit`          | `workspace` `instruction`                   | `--auto-approve` `--config`                                              | `0` edited, `1` the edit did not verify, `2` config, pack or input error              |
+| `aturb approve`       | `workspace` `revision_id`                   | —                                                                        | `0` approved, `2` the revision was refused                                            |
+| `aturb reject`        | `workspace` `revision_id`                   | —                                                                        | `0` rejected, `2` the revision was refused                                            |
+| `aturb history`       | `workspace`                                 | —                                                                        | `0` the history was printed, `2` the history could not be read                        |
+| `aturb rollback`      | `workspace` `revision_id`                   | —                                                                        | `0` rolled back, `2` the revision was refused                                         |
 | `aturb view`          | `workspace`                                 | `--config`                                                               | `0` the viewer stopped cleanly, `2` the workspace or the port was refused             |
 
 `aturb eval --agent` runs the bounded agent loop over the task set instead of
 building the committed candidates. `aturb generate` takes either a positional
-prompt or `--prompt-file`, never both.
+prompt or `--prompt-file`, never both. `aturb edit` builds a `pending`
+revision and waits for an explicit approval unless `--auto-approve` is given;
+`aturb approve` and `aturb reject` settle that pending revision.
 
 ## Benchmarks
 
@@ -146,6 +158,8 @@ task. The provider call itself is recorded in
   viewer server model, and what is explicitly not guaranteed.
 - [`docs/adr/README.md`](docs/adr/README.md) — the decision records, one per
   decision.
+- [`docs/adr/0016-change-report-and-approval.md`](docs/adr/0016-change-report-and-approval.md)
+  — the change report and the approval of an interactive edit.
 - [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) — the machine, the tools and the
   CAD installation this repository was verified on.
 - [`AGENTS.md`](AGENTS.md) — the rules a coding agent must follow in this

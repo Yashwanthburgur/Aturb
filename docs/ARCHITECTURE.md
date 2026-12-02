@@ -2,7 +2,7 @@
 
 ```text
   CLIENTS (thin, one per front end)
-    CLI: aturb build | check | assemble | edit-assembly | eval | generate | view
+    CLI: aturb build | check | assemble | edit-assembly | eval | generate | edit | approve | reject | history | rollback | view
     Browser viewer: clients/viewer/  (zero-build, offline, loopback-only HTTP)
                            |
                   CORE SERVICE (CAD-neutral, language-neutral)
@@ -22,10 +22,10 @@ The clients are thin and they exist. Each one only forwards a request to the
 core service and shows what comes back. None of them contains CAD knowledge or
 geometry logic.
 
-- **The command line** is the client of the core. Every subcommand takes
-  `--config`, and the exit codes are the same everywhere: `0` is success, `1`
-  is a failed build, check, task or generation, and `2` is a configuration,
-  pack or input error.
+- **The command line** is the client of the core. Every command that reads a
+  configuration takes `--config`, and the exit codes are the same everywhere:
+  `0` is success, `1` is a failed build, check, task, generation or edit, and
+  `2` is a configuration, pack or input error.
 - **The browser viewer** lives in [`clients/viewer/`](../clients/viewer/). It is
   plain HTML, CSS and JavaScript with the WebGL context of the browser: no
   Node.js, no npm, no bundler and no content delivery network, so it renders
@@ -141,6 +141,21 @@ Every edit is a new immutable revision, never an overwrite in place.
 A change is promoted only when it verifies. A rejected edit leaves the live
 project byte-for-byte as it was. The decision is recorded in
 [`docs/adr/0012-iterative-editing-and-revisions.md`](adr/0012-iterative-editing-and-revisions.md).
+
+### Change report and approval
+
+Every verified edit compares the candidate with its parent and writes the
+difference into `change_report.toml` in the revision folder. The
+[`ChangeReport`](../aturb/agent/change_report.py) holds the changed parameters,
+the measured STEP facts, the face counts by surface type and the advisory DFM findings.
+
+An interactive edit does not become active on its own: `aturb edit` without
+`--auto-approve` and the browser viewer build the candidate as `pending` and
+leave the active revision on the parent. `approve` promotes it after checking
+the parent lineage and the manifest; `reject` marks it `rejected` and keeps the
+folder. One pending revision per workspace blocks new edits and rollbacks; the
+evaluation and assembly paths keep the automatic promotion. The decision is
+recorded in [`docs/adr/0016-change-report-and-approval.md`](adr/0016-change-report-and-approval.md).
 
 ## Task set and scoring
 
