@@ -42,6 +42,7 @@ WORK_DIR_NAME = "tmp/agent"
 
 def main(argv: list[str] | None = None) -> int:
     """Run one build or one check through the active pack."""
+    from aturb.evals.chain_cli import add_eval_chain_parsers
     from aturb.evals.edit_cli import add_eval_edit_parsers
 
     parser = argparse.ArgumentParser(prog="aturb")
@@ -60,6 +61,7 @@ def main(argv: list[str] | None = None) -> int:
     add_generate_parser(sub)
     add_edit_parsers(sub)
     add_eval_edit_parsers(sub)
+    add_eval_chain_parsers(sub)
     view = sub.add_parser("view")
     view.add_argument("workspace")
     view.add_argument("--config", default=None)
@@ -83,6 +85,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "eval-edits":
             from aturb.evals.edit_cli import run_eval_edits_command
             return run_eval_edits_command(args, cfg, _model_client)
+        if args.command == "eval-chains":
+            from aturb.evals.chain_cli import run_eval_chains_command
+            return run_eval_chains_command(args, cfg, _model_client)
         name = active_pack(cfg)
         packs_root = default_packs_root()
         runner = load_runner(name, cfg, packs_root)
