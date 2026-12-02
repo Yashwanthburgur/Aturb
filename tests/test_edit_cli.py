@@ -94,6 +94,15 @@ def _edit(workspace: Path, config: Path, instruction: str = INSTRUCTION,
                  *extra])
 
 
+def _seed(tmp_path: Path, config: Path, *extra: str,
+          name: str = "plt0001_base_plate.py", text: str = GOOD) -> int:
+    """Write a part file and run the seed command of the command line."""
+    part_file = tmp_path / name
+    part_file.write_text(text, encoding="utf-8")
+    return main(["seed", str(part_file), "--out", str(tmp_path / "workspace"),
+                 "--config", str(config), *extra])
+
+
 def test_the_edit_command_waits_for_the_approval(tmp_path, monkeypatch, capsys):
     """The edit command leaves the revision pending and prints the report."""
     workspace = _workspace(tmp_path)
@@ -276,3 +285,53 @@ def test_the_rollback_command_refuses_an_unknown_revision(
     code = main(["rollback", str(workspace), "r9999"])
     assert code == 2
     assert "error" in capsys.readouterr().err
+
+
+def test_the_seed_command_derives_the_part_id(tmp_path, capsys):
+    """The seed command takes the part ID from the name of the part file."""
+    config = _config(tmp_path)
+    code = _seed(tmp_path, config)
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "seeded plt0001" in out
+    assert "active revision: r0001" in out
+    assert load_history(tmp_path / "workspace").active_revision == "r0001"
+
+
+def test_the_seed_command_takes_an_explicit_part_id(tmp_path, capsys):
+    """The --part-id flag wins over the name of the part file."""
+    config = _config(tmp_path)
+    code = _seed(tmp_path, config, "--part-id", "custom01")
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "seeded custom01" in out
+
+
+def test_the_seed_command_uses_the_stem_without_an_underscore(tmp_path, capsys):
+    """A part file without an underscore gives the whole stem."""
+    config = _config(tmp_path)
+    code = _seed(tmp_path, config, name="plate.py")
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "seeded plate" in out
+
+
+def test_the_seed_command_refuses_an_input_error(tmp_path, capsys):
+    """A missing part file and a bad configuration are input errors."""
+    config = _config(tmp_path)
+    missing = main(["seed", str(tmp_path / "nowhere.py"), "--out",
+                    str(tmp_path / "workspace"), "--config", str(config)])
+    assert missing == 2
+    assert "error" in capsys.readouterr().err
+    bad = tmp_path / "bad.toml"
+    bad.write_text("active_pack = \n", encoding="utf-8")
+    assert _seed(tmp_path, bad) == 2
+
+
+def test_the_seed_command_reports_a_failed_build(tmp_path, capsys):
+    """A build that fails is an error of the command."""
+    config = _config(tmp_path)
+    code = _seed(tmp_path, config, text=BAD)
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "seed failed" in out

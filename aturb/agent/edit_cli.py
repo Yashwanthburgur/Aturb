@@ -1,14 +1,14 @@
-"""The command-line client of the edit, the approval and the revision history.
+"""The command-line client of the edit, the seed, the approval and the history.
 
-The module registers five subcommands: ``edit``, ``approve``, ``reject``,
-``history`` and ``rollback``. The core of the edit measures the geometry, so it
-loads the measuring library; the import of that core happens inside the command
-handler and never at the top of this module, so a plain ``aturb --help`` never
-starts a CAD.
+The module registers six subcommands: ``edit``, ``seed``, ``approve``,
+``reject``, ``history`` and ``rollback``. The core of the edit and the core of
+the seed measure the geometry, so they load the measuring library; the import
+of those cores happens inside the command handler and never at the top of this
+module, so a plain ``aturb --help`` never starts a CAD.
 
 The exit codes are the ones of the other commands: 0 when the command did what
-it was asked, 1 when an edit did not verify, and 2 for a configuration, a pack
-or an input error.
+it was asked, 1 when an edit or a seed did not verify, and 2 for a
+configuration, a pack or an input error.
 """
 
 from __future__ import annotations
@@ -24,18 +24,24 @@ from aturb.agent.revisions import (
     reject_revision,
     rollback_revision,
 )
+from aturb.workspace.paths import PathEscapeError, to_rel
 
 INSTRUCTION_CHARS = 60  # starting default
 HISTORY_COMMANDS = ("approve", "reject", "history", "rollback")
 
 
 def add_edit_parsers(subparsers) -> None:
-    """Register the edit, the approval and the history subcommands."""
+    """Register the edit, the seed, the approval and the history subcommands."""
     edit = subparsers.add_parser("edit")
     edit.add_argument("workspace")
     edit.add_argument("instruction")
     edit.add_argument("--auto-approve", action="store_true")
     edit.add_argument("--config", default=None)
+    seed = subparsers.add_parser("seed")
+    seed.add_argument("part_file")
+    seed.add_argument("--out", type=Path, required=True)
+    seed.add_argument("--part-id", default=None)
+    seed.add_argument("--config", type=Path, default=None)
     approve = subparsers.add_parser("approve")
     approve.add_argument("workspace")
     approve.add_argument("revision_id")
@@ -94,6 +100,54 @@ def run_edit_command(
     return 0 if result.status in ("ok", "pending") else 1
 
 
+def run_seed_command(
+    args: argparse.Namespace,
+    cfg: dict,
+    packs_root: Path,
+) -> int:
+    """Seed a workspace from an existing part file and report what it produced.
+
+    The configuration, the active pack and the runner are resolved here and not
+    at the top of the module, so the command line never loads the measuring
+    library before it has to. The seed never calls a model.
+    """
+    from aturb.agent.seed import check_part_id, seed_workspace
+    from aturb.config import ConfigError, active_pack, timeout_s
+    from aturb.packs import PackError, discover, load_runner
+
+    part_file = Path(args.part_file)
+    try:
+        part_id = check_part_id(_seed_part_id(args, part_file))
+        name = active_pack(cfg)
+        manifests = discover(packs_root)
+        if name not in manifests:
+            raise PackError(f"unknown pack {name!r}")
+        runner = load_runner(name, cfg, packs_root)
+        result = seed_workspace(
+            part_file, Path(args.out), part_id, runner, manifests[name],
+            timeout_s(cfg))
+    except (ConfigError, PackError, RevisionError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if result.status != "ok":
+        print(f"seed failed: {result.error}")
+        print(f"build: {result.build_status}")
+        if result.failure_kind:
+            print(f"failure kind: {result.failure_kind}")
+        return 1
+    try:
+        history = load_history(result.workspace)
+    except (RevisionError, OSError, ValueError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    print(f"seeded {result.part_id}")
+    print(f"workspace: {args.out}")
+    print(f"active revision: {history.active_revision}")
+    print(f"STEP: {_artifact(result.workspace, result.step_path)}")
+    print(f"native: {_artifact(result.workspace, result.native_path)}")
+    return 0
+
+
 def run_history_command(args: argparse.Namespace) -> int:
     """Run the approve, the reject, the history or the rollback command.
 
@@ -122,6 +176,28 @@ def run_history_command(args: argparse.Namespace) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 2
     return 0
+
+
+def _seed_part_id(args: argparse.Namespace, part_file: Path) -> str:
+    """Return the part ID of the request, derived from the file name.
+
+    The part ID is the prefix of the file name before the first underscore, so
+    ``plt0001_base_plate.py`` gives ``plt0001``. A file name without an
+    underscore gives the whole stem.
+    """
+    if getattr(args, "part_id", None):
+        return str(args.part_id)
+    return part_file.stem.split("_", 1)[0]
+
+
+def _artifact(workspace: Path, path: Path | None) -> str:
+    """Return the path of a build artifact relative to the workspace."""
+    if path is None:
+        return "not produced"
+    try:
+        return to_rel(workspace, path)
+    except (PathEscapeError, OSError, ValueError):
+        return path.name
 
 
 def _history_line(entry, active: str) -> str:

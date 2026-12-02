@@ -7,7 +7,8 @@ folder of the set, writes the results to a dated file and prints one line per
 task and a summary of the run. With the ``--agent`` flag the agent writes the
 candidate of every task first, and the same pipeline scores what it wrote.
 
-The ``edit``, ``approve``, ``reject``, ``history`` and ``rollback`` commands drive the history.
+The ``seed`` command turns an existing part file into an editable workspace, and the
+``edit``, ``approve``, ``reject``, ``history`` and ``rollback`` commands drive the history.
 """
 
 from __future__ import annotations
@@ -16,7 +17,12 @@ import argparse
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from aturb.agent.edit_cli import add_edit_parsers, run_edit_command, run_history_command
+from aturb.agent.edit_cli import (
+    add_edit_parsers,
+    run_edit_command,
+    run_history_command,
+    run_seed_command,
+)
 from aturb.agent.generate_cli import add_generate_parser, run_generate_command
 from aturb.assembly.cli import add_assembly_parsers, run_assemble_command, run_edit_assembly_command
 from aturb.config import ConfigError, active_pack, load_config, timeout_s
@@ -69,6 +75,8 @@ def main(argv: list[str] | None = None) -> int:
             return run_generate_command(args, cfg, default_packs_root(), _model_client)
         if args.command == "edit":
             return run_edit_command(args, cfg, default_packs_root(), _model_client)
+        if args.command == "seed":
+            return run_seed_command(args, cfg, default_packs_root())
         name = active_pack(cfg)
         packs_root = default_packs_root()
         runner = load_runner(name, cfg, packs_root)
