@@ -17,7 +17,7 @@ vendor, and not a replacement for an engineer's sign-off.
 | `aturb/`    | the CAD-neutral core: the runner contract, the neutral verification layer, the agent loop, the assembly layer, the evaluation runner and the workspace helpers |
 | `packs/`    | the backend packs: `packs/freecad/` builds real geometry headless, `packs/stub/` copies a packaged fixture and needs no CAD at all                             |
 | `clients/`  | the thin clients of the core: `clients/viewer/` is a zero-build, offline browser viewer served over loopback-only HTTP                                         |
-| `evals/`    | the task sets: 10 single-part tasks in `evals/tasks/` and 2 coupled multi-part assembly tasks in `evals/assemblies/`                                           |
+| `evals/`    | the task sets: 10 single-part generation tasks, 11 single-part edit tasks, 3 eight-step edit chains and 2 coupled multi-part assembly tasks                    |
 | `projects/` | example projects, including the demo project                                                                                                                   |
 | `docs/`     | the architecture, the security model, the environment notes, the API notes and the decision records                                                            |
 | `tools/`    | the lints and the size limit that guard the repository                                                                                                         |
@@ -88,8 +88,11 @@ edit that did not verify, and `2` is a configuration, pack or input error.
 | `aturb assemble`      | `project_dir` `assembly_file`               | `--config`                                                               | `0` assembled and verified, `1` the assembly failed, `2` config or pack error         |
 | `aturb edit-assembly` | `project_dir` `assembly_file` `instruction` | `--config`                                                               | `0` edited and promoted, `1` the edit was refused, `2` config, pack or agent error    |
 | `aturb eval`          | `tasks_dir`                                 | `--config` `--results-dir` `--agent`                                     | `0` every task is `ok`, `1` a task failed or errored, `2` config, pack or input error |
+| `aturb eval-edits`    | `edits_dir`                                 | `--results-dir` `--repeat` `--config`                                    | `0` every run passed, `1` a run failed or errored, `2` config, pack or input error    |
+| `aturb eval-chains`   | `chains_dir`                                | `--results-dir` `--repeat` `--config`                                    | `0` every run passed, `1` a run failed or errored, `2` config, pack or input error    |
 | `aturb generate`      | `[prompt]`                                  | `--prompt-file` `--out` `--part-id` `--max-attempts` `--config` `--pack` | `0` generated, `1` the generation was unsuccessful, `2` config, pack or input error   |
 | `aturb edit`          | `workspace` `instruction`                   | `--auto-approve` `--config`                                              | `0` edited, `1` the edit did not verify, `2` config, pack or input error              |
+| `aturb seed`          | `part_file`                                 | `--out` (required) `--part-id` `--config`                                | `0` seeded, `1` the seed did not verify, `2` config, pack or input error              |
 | `aturb approve`       | `workspace` `revision_id`                   | —                                                                        | `0` approved, `2` the revision was refused                                            |
 | `aturb reject`        | `workspace` `revision_id`                   | —                                                                        | `0` rejected, `2` the revision was refused                                            |
 | `aturb history`       | `workspace`                                 | —                                                                        | `0` the history was printed, `2` the history could not be read                        |
@@ -101,6 +104,8 @@ building the committed candidates. `aturb generate` takes either a positional
 prompt or `--prompt-file`, never both. `aturb edit` builds a `pending`
 revision and waits for an explicit approval unless `--auto-approve` is given;
 `aturb approve` and `aturb reject` settle that pending revision.
+`aturb seed` creates an editable workspace without calling a model. The edit and
+chain evaluation commands accept `--repeat` for repeated, separately recorded runs.
 
 ## Benchmarks
 
@@ -112,11 +117,12 @@ repository's own commands report.
 - **1,080 tests are collected: 1,078 pass and 2 skip.** 47 of them are marked
   `freecad` and build real geometry in FreeCAD 1.0.1; the other 1,033 run
   with no CAD installed at all.
-- **The evaluation suite holds 10 single-part tasks** in `evals/tasks/` and
-  **2 coupled multi-part assembly tasks** in `evals/assemblies/`. The six
-  multi-feature single-part tasks are `bossed_plate_pocket`,
-  `enclosure_housing`, `flanged_hub_counterbore`, `l_bracket_chamfer`,
-  `ribbed_l_bracket` and `stepped_shaft`.
+- **The evaluation suite holds 10 single-part generation tasks** in
+  `evals/tasks/`, **11 single-part edit tasks** in `evals/edits/`, **3 eight-step
+  edit chains** in `evals/chains/`, and **2 coupled multi-part assembly tasks**
+  in `evals/assemblies/`. The six multi-feature single-part tasks are
+  `bossed_plate_pocket`, `enclosure_housing`, `flanged_hub_counterbore`,
+  `l_bracket_chamfer`, `ribbed_l_bracket` and `stepped_shaft`.
 
 The commands that produce those numbers:
 
@@ -160,6 +166,8 @@ task. The provider call itself is recorded in
   decision.
 - [`docs/adr/0016-change-report-and-approval.md`](docs/adr/0016-change-report-and-approval.md)
   — the change report and the approval of an interactive edit.
+- [`docs/adr/0017-edit-and-chain-evals.md`](docs/adr/0017-edit-and-chain-evals.md)
+  — single-part edit tasks and multi-step chain evaluations.
 - [`docs/ENVIRONMENT.md`](docs/ENVIRONMENT.md) — the machine, the tools and the
   CAD installation this repository was verified on.
 - [`AGENTS.md`](AGENTS.md) — the rules a coding agent must follow in this

@@ -2,7 +2,7 @@
 
 ```text
   CLIENTS (thin, one per front end)
-    CLI: aturb build | check | assemble | edit-assembly | eval | generate | edit | approve | reject | history | rollback | view
+    CLI: aturb build | check | assemble | edit-assembly | eval | eval-edits | eval-chains | generate | edit | seed | approve | reject | history | rollback | view
     Browser viewer: clients/viewer/  (zero-build, offline, loopback-only HTTP)
                            |
                   CORE SERVICE (CAD-neutral, language-neutral)
@@ -168,6 +168,17 @@ The build project of a task is always the task's own `project/` folder. The answ
 The score of a task is `max_score * passed_required_checks / total_required_checks`. Only the checks named in the answer count, and a required check that the results do not hold counts as failed. A task is `ok` when every required check passed, `failed` when the build succeeded and a required check did not pass, and `error` when the task could not be judged at all.
 
 A malformed task is never skipped. The batch runner gives every task folder exactly one result, in the order of the folder names, and a malformed task becomes an error result whose task ID is the folder name and whose part ID is empty. A run therefore always accounts for every folder of the set.
+
+### Edit and chain evaluations
+
+`seed_workspace` turns a verified part into an editable workspace without a model.
+The 11 single-part tasks in [`evals/edits/`](../evals/edits/) and three eight-step
+chains in [`evals/chains/`](../evals/chains/) use plain-language instructions and
+offline reference oracles. `tools/make_edit_expectations.py` and
+`tools/make_chain_expectations.py` generate expectations mechanically from
+exported STEP geometry and parameter diffs. Each edit is graded with nine neutral
+geometry, surface-topology and parameter non-drift checks; chains grade every
+step against its parent to expose compounding drift.
 
 ## Two Python environments
 
