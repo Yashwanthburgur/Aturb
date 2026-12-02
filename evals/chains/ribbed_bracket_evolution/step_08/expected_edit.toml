@@ -1,0 +1,14 @@
+# GENERATED from oracle/ by tools/make_chain_expectations.py — do not edit by hand
+part_id = "brk0002"
+volume_mm3 = 80163.752281
+bbox_size_mm = [90.0, 62.0, 58.0]
+hole_count = 2
+hole_diameters_mm = [8.0, 8.0]
+unchanged_params = ["FLANGE_LENGTH_MM", "FLANGE_THICKNESS_MM", "FLANGE_WIDTH_MM", "HOLE_DIAMETER_MM", "HOLE_POSITIONS_MM", "RIB_HEIGHT_MM", "RIB_RUN_MM", "RIB_THICKNESS_MM", "WALL_HEIGHT_MM", "WALL_THICKNESS_MM"]
+
+[face_types]
+cylinder = 2
+plane = 13
+
+[changed_params]
+END_CHAMFER_SIZE_MM = "3.0"

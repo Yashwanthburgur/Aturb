@@ -1,0 +1,6 @@
+chain_id = "plate_2holes_evolution"
+part_id = "plt0001"
+name = "Plate with two holes evolution"
+description = "Eight cumulative parametric and topological edits on a rectangular mounting plate."
+seed_part = "seed/plt0001_base_plate.py"
+steps = ["step_01", "step_02", "step_03", "step_04", "step_05", "step_06", "step_07", "step_08"]

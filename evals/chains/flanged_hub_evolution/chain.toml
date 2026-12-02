@@ -1,0 +1,6 @@
+chain_id = "flanged_hub_evolution"
+part_id = "hub0001"
+name = "Flanged hub evolution"
+description = "Eight cumulative parametric edits on a flanged hub with a stepped bore and bolt circle."
+seed_part = "seed/hub0001_flanged_hub_counterbore.py"
+steps = ["step_01", "step_02", "step_03", "step_04", "step_05", "step_06", "step_07", "step_08"]

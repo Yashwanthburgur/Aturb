@@ -1,0 +1,6 @@
+chain_id = "ribbed_bracket_evolution"
+part_id = "brk0002"
+name = "Ribbed bracket evolution"
+description = "Eight cumulative parametric and topological edits on a ribbed L-bracket."
+seed_part = "seed/brk0002_ribbed_l_bracket.py"
+steps = ["step_01", "step_02", "step_03", "step_04", "step_05", "step_06", "step_07", "step_08"]
