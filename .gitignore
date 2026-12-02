@@ -18,6 +18,7 @@ out/
 
 # Eval scratch space
 evals/tmp/
+evals/results/
 
 # OS clutter
 Thumbs.db
