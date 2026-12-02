@@ -130,3 +130,76 @@ error = ""
 A later run writes a new file, so two runs can be compared. The writer is
 [`write_results()`](../aturb/evals/report.py:36) and the reader is
 [`read_results()`](../aturb/evals/report.py:55).
+
+## Single-part edit tasks
+
+An edit task is a folder of one single part that has to be changed. The folder
+holds the starting part, the instruction that says what to change, and the
+expected values of the finished part. The expected values stay outside the
+folder the agent works in, so the agent cannot read the answer.
+
+### Layout
+
+```text
+evals/
+  edits/
+    <task_id>/
+      edit_task.toml
+      instruction.md
+      seed/
+        <part file>
+      oracle/
+        <part file>
+      expected_edit.toml
+```
+
+Every immediate subfolder of `edits/` is one edit task. The folder name is the
+task ID, and the task file has to repeat it.
+
+### edit_task.toml — six keys
+
+| key                | meaning                                             |
+| ------------------ | --------------------------------------------------- |
+| `task_id`          | the name of the task; it must equal the folder name |
+| `part_id`          | the part the task edits; a plain token              |
+| `name`             | a short human-readable title                        |
+| `description`      | a human-readable summary of the task                |
+| `seed_part`        | the starting part file, relative to the task folder |
+| `instruction_file` | the instruction file, relative to the task folder   |
+
+The task file has exactly these six keys. A missing key, an unknown key, a
+value that is not a non-empty text, a `task_id` that differs from the folder
+name, or a path that is not a relative path to an existing file inside the
+task folder makes the task malformed. The loader is
+[`load_edit_task()`](../aturb/evals/edit_task.py:52).
+
+### The other files of the folder
+
+| file                 | meaning                                                                          |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `instruction.md`     | the plain-language edit instruction                                              |
+| `seed/<part file>`   | the starting part, copied from a verified task part                              |
+| `oracle/<part file>` | the hand-edited reference answer, used only to generate the expectations offline |
+| `expected_edit.toml` | the expected values of the finished part                                         |
+
+### expected_edit.toml — the expected values
+
+| key                 | meaning                                            |
+| ------------------- | -------------------------------------------------- |
+| `part_id`           | the part the expectations belong to                |
+| `volume_mm3`        | the volume of the edited part                      |
+| `bbox_size_mm`      | the size of the bounding box of the edited part    |
+| `hole_count`        | the number of holes of the edited part             |
+| `hole_diameters_mm` | the diameters of the holes, sorted                 |
+| `face_types`        | a table of the face counts by surface type         |
+| `changed_params`    | a table of the changed parameters, `name -> value` |
+| `unchanged_params`  | the list of the parameters that did not change     |
+
+The expectations are generated from the `oracle/` folder by
+`tools/make_edit_expectations.py` (T16.06), so they are never written by hand.
+
+### The agent never reads the answer
+
+The agent reads the instruction and the starting part. It never reads
+`expected_edit.toml` and it never reads `oracle/`: the evaluator is the only
+reader of the expected values, so the repair feedback cannot leak the answer.
