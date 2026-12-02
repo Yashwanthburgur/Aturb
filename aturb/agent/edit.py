@@ -18,6 +18,11 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
 
+from aturb.agent.change_report import (
+    ChangeReport,
+    build_change_report,
+    write_change_report,
+)
 from aturb.agent.generate import DEFAULT_PART_ID, GenerateResult, generate_part
 from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.params import extract_params, format_params_block
@@ -30,6 +35,7 @@ from aturb.agent.revisions import (
     ensure_history,
     is_verified_manifest,
     next_revision_id,
+    pending_revision,
     read_manifest,
     read_part_source,
     write_history,
@@ -63,7 +69,8 @@ class EditResult:
 
     ``revision_id`` is the revision the edit built, ``parent_revision`` is the
     revision it was built from, and ``promoted`` says whether the new revision
-    became the active one.
+    became the active one. ``change_report`` holds what changed between the
+    parent and the candidate, and is None when the candidate did not verify.
     """
 
     status: str
@@ -74,6 +81,7 @@ class EditResult:
     revision_dir: Path
     generate: GenerateResult
     error: str
+    change_report: ChangeReport | None = None
 
 
 def compose_edit_requirement(
@@ -127,6 +135,8 @@ def edit_part(
     settings: dict,
     pack: PackManifest,
     timeout_s: int,
+    *,
+    require_approval: bool = False,
 ) -> EditResult:
     """Edit the active revision of a workspace and record the outcome.
 
@@ -134,11 +144,20 @@ def edit_part(
     verified workspace becomes editable on the first edit. An empty instruction
     is refused before anything is written. A model or build failure is not an
     exception: the failed revision is recorded and the active revision stays.
+
+    A revision that waits for approval blocks every other edit, so a workspace
+    holds one pending revision at a time. With ``require_approval`` the new
+    revision waits for approval and the active revision stays put; without it
+    the new revision is promoted as soon as it verifies.
     """
     if not isinstance(instruction, str) or not instruction.strip():
         raise RevisionError("the edit instruction is empty")
     workspace = Path(workspace_dir)
     history = ensure_history(workspace)
+    pending = pending_revision(history)
+    if pending is not None:
+        raise RevisionError(
+            f"revision {pending.id} is waiting for approval or rejection")
     parent_id = history.active_revision
     parent_dir = active_revision_dir(workspace)
     manifest = read_manifest(parent_dir / MANIFEST_FILE_NAME)
@@ -164,21 +183,42 @@ def edit_part(
         promoted = False
     else:
         promoted = _is_promoted(generated)
+    report = None
+    if promoted:
+        report = _change_report(parent_dir, revision_dir)
+        try:
+            write_change_report(revision_dir, report)
+        except OSError as exc:
+            error = (f"the change report of the revision could not be "
+                     f"written: {exc}")
+            promoted = False
+            report = None
+    if not promoted:
+        status = "error"
+        active = parent_id
+        was_promoted = False
+    elif require_approval:
+        status = "pending"
+        active = parent_id
+        was_promoted = False
+    else:
+        status = "ok"
+        active = revision_id
+        was_promoted = True
     entry = RevisionEntry(
-        id=revision_id, parent=parent_id, kind="edit",
-        status="ok" if promoted else "error",
+        id=revision_id, parent=parent_id, kind="edit", status=status,
         stop_reason=generated.stop_reason, instruction=instruction.strip(),
         attempts=generated.attempts, prompt_version=generated.prompt_version,
         rel_dir=f"{REVISIONS_DIR_NAME}/{revision_id}")
     updated = replace(
         history, revisions=history.revisions + (entry,),
-        active_revision=revision_id if promoted else parent_id)
+        active_revision=active)
     write_history(workspace, updated)
     return EditResult(
-        status="ok" if promoted else "error", revision_id=revision_id,
+        status=status, revision_id=revision_id,
         parent_revision=parent_id, active_revision=updated.active_revision,
-        promoted=promoted, revision_dir=revision_dir, generate=generated,
-        error=error)
+        promoted=was_promoted, revision_dir=revision_dir, generate=generated,
+        error=error, change_report=report)
 
 
 def _is_promoted(generated: GenerateResult) -> bool:
@@ -187,6 +227,18 @@ def _is_promoted(generated: GenerateResult) -> bool:
             and generated.geometry is not None
             and generated.geometry.is_valid
             and generated.geometry.is_single_solid)
+
+
+def _change_report(parent_dir: Path, revision_dir: Path) -> ChangeReport:
+    """Return the report of what changed, or a report that holds the warning.
+
+    A report that cannot be built is an advisory problem and never a failed
+    edit: the report then holds the reason of the failure as its only warning.
+    """
+    try:
+        return build_change_report(parent_dir, revision_dir)
+    except (ValueError, RevisionError) as exc:
+        return ChangeReport(warnings=(str(exc),))
 
 
 def _facts(manifest: dict) -> str:
