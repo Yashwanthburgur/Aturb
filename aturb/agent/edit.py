@@ -65,6 +65,11 @@ EDITING_RULES = (
     "- Keep the clearances and do not introduce a DFM violation (DFM1, DFM2 or DFM3).",
     "- Preserve every unaffected feature, dimension, parameter name, the "
     "coordinate origin and axes, and the design intent.",
+    "- If the requested edit is ambiguous or omits required dimensions, "
+    "locations, or target features (for example, 'make it bigger' or 'add a "
+    "hole' without size and position), do NOT guess or invent values — reply "
+    "with a single line starting with ASK: followed by one short question, "
+    "and no code.",
 )
 
 
