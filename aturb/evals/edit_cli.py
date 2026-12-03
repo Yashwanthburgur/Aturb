@@ -55,6 +55,7 @@ def run_eval_edits_command(args, cfg, model_client_factory) -> int:
     from aturb.agent.types import AgentError
     from aturb.config import ConfigError, active_pack, timeout_s
     from aturb.evals.edit_runner import run_edit_task
+    from aturb.evals.summary import write_edit_summary
     from aturb.packs import PackError, default_packs_root, discover, load_runner
 
     repeat = int(args.repeat)
@@ -86,6 +87,7 @@ def run_eval_edits_command(args, cfg, model_client_factory) -> int:
         return 2
     results_dir = _results_dir(args, edits_dir)
     records: list[EditRunRecord] = []
+    run_records: list[tuple[int, EditRunRecord]] = []
     for index in range(1, repeat + 1):
         target = results_dir if repeat == 1 else results_dir / \
             f"run_{index:02d}"
@@ -93,7 +95,9 @@ def run_eval_edits_command(args, cfg, model_client_factory) -> int:
             record = run_edit_task(task, target, client, runner, settings,
                                    manifests[name], timeout)
             records.append(record)
+            run_records.append((index, record))
             print(_run_line(record, index))
+    write_edit_summary(results_dir, run_records, repeat)
     print(_summary(records))
     if repeat > 1:
         _print_spread(records)
