@@ -10,7 +10,7 @@ from pathlib import Path
 from aturb.agent.config import DEFAULTS
 from aturb.agent.conventions import check_conventions
 from aturb.agent.feedback import BuildFeedback, feedback_text
-from aturb.agent.prompt import compose_prompt
+from aturb.agent.prompt import compose_prompt, parse_question
 from aturb.agent.run import (
     PreparedTask,
     compute_cost_usd,
@@ -134,6 +134,17 @@ def _generate(requirement, workspace, client, runner, settings, pack,
             return finish("error", "budget_exceeded", refusal)
         outcome = run_attempt(prepared, client, settings,
                               pack, feedback=feedback)
+        question = parse_question(outcome.raw_text)
+        if question is not None:
+            # question text stored in error until a dedicated GenerateResult field is needed
+            return GenerateResult(
+                status="question", part_id=part_id, workspace=workspace,
+                stop_reason="question", error=question,
+                attempts=attempt,
+                input_tokens=input_tokens + outcome.input_tokens,
+                output_tokens=output_tokens + outcome.output_tokens,
+                cost_usd=cost_usd + outcome.cost_usd,
+                prompt_version=first_version or outcome.prompt_version)
         if outcome.prompt_version:
             calls += 1
             first_version = first_version or outcome.prompt_version

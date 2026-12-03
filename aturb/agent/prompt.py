@@ -30,12 +30,15 @@ part file. Do not explain it, do not describe it, and do not put anything
 around it.
 """
 
-OUTPUT_CONTRACT = """\
-Output contract: reply with the content of the file and nothing else. No
-explanation, no summary and no text around it.
-"""
+OUTPUT_CONTRACT = (
+    "Output contract: reply with the content of the file and nothing else. No\n"
+    "explanation, no summary and no text around it.\n"
+    "If the requirement is ambiguous or missing a value you need, reply with a "
+    "single line starting with ASK: followed by one short question, and no code.\n"
+)
 
 FENCE = "```"
+ASK_PREFIX = "ASK:"
 
 VERSION_LENGTH = 16  # starting default
 
@@ -92,6 +95,31 @@ def strip_code_fence(text: str) -> str:
     if not _is_opening_fence(lines[0]) or not _is_closing_fence(lines[-1]):
         return text
     return "".join(lines[1:-1])
+
+
+def parse_question(reply: str) -> str | None:
+    """Return the question of an ASK reply, or None when the reply is not one.
+
+    A reply is a question only when it is a single line that starts with
+    ``ASK:`` (case-sensitive) and carries a non-empty question after the
+    prefix. A reply that holds a code fence, a reply with more than one
+    non-empty line, or a reply whose question is empty is not a question.
+    """
+    if not isinstance(reply, str):
+        return None
+    stripped = reply.strip()
+    if not stripped:
+        return None
+    if FENCE in stripped:
+        return None
+    lines = [line.strip() for line in stripped.splitlines() if line.strip()]
+    if len(lines) != 1:
+        return None
+    first = lines[0]
+    if not first.startswith(ASK_PREFIX):
+        return None
+    question = first[len(ASK_PREFIX):].strip()
+    return question if question else None
 
 
 def _is_opening_fence(line: str) -> bool:

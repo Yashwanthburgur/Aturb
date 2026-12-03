@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aturb.agent.config import DEFAULTS
-from aturb.agent.prompt import compose_prompt, prompt_version, strip_code_fence
+from aturb.agent.prompt import compose_prompt, parse_question, prompt_version, strip_code_fence
 from aturb.agent.types import ERROR, OK, AgentRun, ModelClient, ModelRequest
 from aturb.agent.workspace import prepare_candidate_task, write_candidate
 from aturb.evals.task import TaskSpec, load_task
@@ -54,6 +54,7 @@ class AttemptOutcome:
     candidate_path: Path | None
     candidate_text: str
     error: str
+    raw_text: str = ""
 
 
 class PreparationError(ValueError):
@@ -184,7 +185,16 @@ def run_attempt(
     except Exception as exc:
         return _failed_attempt(version, f"the model call failed: {exc}")
 
-    text = strip_code_fence(response.text)
+    raw_text = response.text
+    if parse_question(raw_text) is not None:
+        cost = compute_cost_usd(response.input_tokens, response.output_tokens,
+                                input_price, output_price)
+        return AttemptOutcome(
+            status="question", prompt_version=version,
+            input_tokens=response.input_tokens, output_tokens=response.output_tokens,
+            cost_usd=cost, candidate_path=None, candidate_text="",
+            error="", raw_text=raw_text)
+    text = strip_code_fence(raw_text)
     if not text.strip():
         return _failed_attempt(version, "the model returned an empty answer")
     try:
@@ -198,7 +208,7 @@ def run_attempt(
     return AttemptOutcome(
         status=OK, prompt_version=version, input_tokens=response.input_tokens,
         output_tokens=response.output_tokens, cost_usd=cost,
-        candidate_path=path, candidate_text=text, error="")
+        candidate_path=path, candidate_text=text, error="", raw_text=raw_text)
 
 
 def build_run(

@@ -258,8 +258,8 @@ def test_the_prompt_without_feedback_is_the_phase_six_prompt():
 
 
 @pytest.mark.parametrize("task, part, version", [
-    ("plate_2holes", "plt0001", "da2ae80c6f166046"),
-    ("plate_fillet", "plt0002", "2780a9816fe21d84"),
+    ("plate_2holes", "plt0001", "7afbbb82d77248a4"),
+    ("plate_fillet", "plt0002", "3ddf36ca6728ddde"),
 ])
 def test_the_committed_prompt_versions_are_unchanged(task, part, version):
     """The prompt of every committed task keeps its current deterministic version."""
