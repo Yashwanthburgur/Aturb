@@ -14,6 +14,7 @@ The module is CAD-neutral: it knows about manifests, folders and paths.
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
@@ -82,6 +83,7 @@ class EditResult:
     generate: GenerateResult
     error: str
     change_report: ChangeReport | None = None
+    question: str = ""
 
 
 def compose_edit_requirement(
@@ -175,6 +177,13 @@ def edit_part(
         requirement=requirement, out_dir=revision_dir, client=client,
         runner=runner, settings=settings, pack=pack, timeout_s=timeout_s,
         part_id=part_id)
+    if generated.status == "question":
+        shutil.rmtree(revision_dir, ignore_errors=True)
+        return EditResult(
+            status="question", revision_id="", parent_revision=parent_id,
+            active_revision=parent_id, promoted=False, revision_dir=parent_dir,
+            generate=generated, error="", change_report=None,
+            question=generated.error)
     error = generated.error
     try:
         write_generate_manifest(generated)

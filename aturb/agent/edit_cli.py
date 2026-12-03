@@ -91,6 +91,9 @@ def run_edit_command(
             ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
+    if result.status == "question":
+        print(f"QUESTION: {result.question}")
+        return 0
     print(f"revision: {result.revision_id}")
     print(f"status: {result.status}")
     if result.change_report is not None:

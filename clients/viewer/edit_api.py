@@ -279,10 +279,6 @@ class EditService:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
         except Exception as exc:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
-        try:
-            loaded = load_workspace(base_root)
-        except Exception as exc:
-            raise ApiError(422, sanitize_message(str(exc), settings)) from None
         report = result.change_report
         payload = {"revision_id": result.revision_id,
                    "parent_revision": result.parent_revision,
@@ -290,8 +286,15 @@ class EditService:
                    "status": result.status, "stop_reason": result.generate.stop_reason,
                    "attempts": result.generate.attempts,
                    "error": sanitize_message(result.error, settings),
+                   "question": result.question,
                    "change_report": report.to_dict() if report is not None else None,
                    "report_text": format_change_report(report) if report is not None else ""}
+        if result.status == "question":
+            return None, payload
+        try:
+            loaded = load_workspace(base_root)
+        except Exception as exc:
+            raise ApiError(422, sanitize_message(str(exc), settings)) from None
         return loaded, payload
 
     def _load_config(self) -> dict:
