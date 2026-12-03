@@ -19,6 +19,7 @@ TOLERANCE_MM = 0.01  # starting default
 VERTICAL_TOLERANCE_MM = 1e-6  # starting default
 NORMAL_TOLERANCE = 1e-6  # starting default
 TWO_PI = 2.0 * math.pi
+MAX_DIAGNOSTIC_ITEMS = 12  # starting default
 
 
 def _edges(shape):
@@ -108,11 +109,63 @@ def edge_points(shape, name) -> list[tuple[float, float, float]]:
     return _points(_edge_by_name(shape, name))
 
 
+def _center_of(item):
+    """Return the center of mass or bounding-box center of an item, or None."""
+    try:
+        center = item.CenterOfMass
+        return (center.x, center.y, center.z)
+    except Exception:
+        pass
+    try:
+        center = item.BoundBox.Center
+        return (center.x, center.y, center.z)
+    except Exception:
+        return None
+
+
+def _normal_of_item(item):
+    """Return the outward normal of a face at its parameter midpoint, or None."""
+    try:
+        return _normal_of(item)
+    except Exception:
+        return None
+
+
+def _describe_item(item, index):
+    """Return one diagnostic line for a candidate item."""
+    if isinstance(item, str):
+        label = item
+    elif hasattr(item, "Surface"):
+        label = f"Face{index + 1}"
+    elif hasattr(item, "Length"):
+        label = f"Edge{index + 1}"
+    else:
+        label = f"item[{index}]"
+    parts = [label]
+    center = _center_of(item)
+    if center is not None:
+        parts.append(
+            f"center=({center[0]:.2f}, {center[1]:.2f}, {center[2]:.2f})")
+    if hasattr(item, "Surface"):
+        normal = _normal_of_item(item)
+        if normal is not None:
+            parts.append(
+                f"normal=({normal[0]:.2f}, {normal[1]:.2f}, {normal[2]:.2f})")
+    elif hasattr(item, "Length"):
+        parts.append(f"len={item.Length:.2f}")
+    return "  " + " ".join(parts)
+
+
 def assert_count(items, expected, label) -> None:
     """Raise when the number of selected items is not the expected one."""
-    if len(items) != expected:
-        raise AssertionError(
-            f"expected {expected} {label}, found {len(items)}")
+    if len(items) == expected:
+        return
+    lines = [f"expected {expected} {label}, found {len(items)}"]
+    for index, item in enumerate(items[:MAX_DIAGNOSTIC_ITEMS]):
+        lines.append(_describe_item(item, index))
+    if len(items) > MAX_DIAGNOSTIC_ITEMS:
+        lines.append(f"... (+{len(items) - MAX_DIAGNOSTIC_ITEMS} more)")
+    raise AssertionError("\n".join(lines))
 
 
 def assert_radius(shape, names, radius_mm, tolerance_mm=TOLERANCE_MM) -> None:

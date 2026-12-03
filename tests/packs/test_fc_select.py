@@ -53,6 +53,17 @@ try:
 except AssertionError as exc:
     radius_failure = str(exc)
 
+try:
+    select.assert_count(shape.Edges[:4], 999, "edges")
+    edge_diag = ""
+except AssertionError as exc:
+    edge_diag = str(exc)
+try:
+    select.assert_count(shape.Faces[:2], 999, "faces")
+    face_diag = ""
+except AssertionError as exc:
+    face_diag = str(exc)
+
 print("RESULT: " + json.dumps({
     "edge_count": len(shape.Edges),
     "vertical": select.vertical_edges(shape),
@@ -74,6 +85,8 @@ print("RESULT: " + json.dumps({
     "plus_x": select.faces_by_normal(shape, 1.0, 0.0, 0.0),
     "tilted": select.faces_by_normal(shape, 0.0, 0.0, 0.7071067811865476),
     "cylinders": select.cylindrical_faces(shape, 5.0),
+    "edge_diag": edge_diag,
+    "face_diag": face_diag,
 }))
 App.closeDocument(doc.Name)
 '''
@@ -210,3 +223,18 @@ def test_the_assertion_fails_when_no_face_matches(selection):
 
     assert "expected 1 faces with a tilted normal" in str(caught.value)
     assert "found 0" in str(caught.value)
+
+
+@pytest.mark.freecad
+def test_the_assertion_lists_every_candidate(selection):
+    """The assertion lists every found candidate with its center and length/normal."""
+    edge_diag = selection["edge_diag"]
+    face_diag = selection["face_diag"]
+    for index in range(1, 5):
+        assert f"Edge{index}" in edge_diag
+    assert "center=" in edge_diag
+    assert "len=" in edge_diag
+    for index in range(1, 3):
+        assert f"Face{index}" in face_diag
+    assert "center=" in face_diag
+    assert "normal=" in face_diag
