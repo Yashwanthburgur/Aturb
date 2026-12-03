@@ -5,6 +5,7 @@
 *.yaml text eol=lf
 *.yml text eol=lf
 *.json text eol=lf
+*.FCMacro text eol=lf
 *.FCStd binary
 *.step binary
 *.stp binary
