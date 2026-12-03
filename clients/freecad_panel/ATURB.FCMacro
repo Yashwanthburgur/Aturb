@@ -1,0 +1,39 @@
+import os
+import sys
+from pathlib import Path
+
+REPO_ROOT = None  # optional user override when copied outside the repo
+macro_file = globals().get("__file__")
+candidates = []
+if macro_file:
+    candidates.append(Path(macro_file).resolve().parents[2])
+env_root = os.environ.get("ATURB_REPO_ROOT")
+if env_root:
+    candidates.append(Path(env_root))
+if REPO_ROOT:
+    candidates.append(Path(REPO_ROOT))
+root = None
+for candidate in candidates:
+    if (candidate / "clients" / "freecad_panel").is_dir():
+        root = candidate
+        break
+if root is not None and str(root) not in sys.path:
+    sys.path.insert(0, str(root))
+try:
+    from PySide import QtCore, QtWidgets
+    import FreeCADGui
+    from clients.freecad_panel.panel import AturbPanel
+except Exception as exc:
+    QtWidgets.QMessageBox.critical(
+        None, "ATURB",
+        "Could not load the ATURB panel. Set ATURB_REPO_ROOT to the repository "
+        f"root or copy this macro into the repo.\n{exc}")
+    raise SystemExit(1)
+mw = FreeCADGui.getMainWindow()
+existing = mw.findChild(QtWidgets.QDockWidget, "AturbDockPanel")
+if existing is not None:
+    existing.show()
+    existing.raise_()
+else:
+    panel = AturbPanel(mw)
+    mw.addDockWidget(QtCore.Qt.RightDockWidgetArea, panel)
