@@ -32,6 +32,7 @@ geometry logic.
   with no network at all. It serves one workspace over loopback-only HTTP and
   shows the geometry, the measured engineering facts, the revision history and
   the assembly panels.
+- **The FreeCAD panel** lives in [`clients/freecad_panel/`](../clients/freecad_panel/). It is a thin PySide dock client of the viewer server's loopback JSON API; it imports nothing from `aturb/` or `clients/viewer/` and runs every HTTP call on a background `QThread`. It previews pending candidates before approval and treats opened `.FCStd` files as rebuildable build products.
 
 The core never imports a client, except for the lazy
 `from clients.viewer.cli import run_view_command` in the `view` branch of

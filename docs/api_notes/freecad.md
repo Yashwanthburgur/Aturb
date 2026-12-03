@@ -85,3 +85,16 @@ Re-verify after any FreeCAD version change.
 | Order of the outer corner fillets and the interior cavity                         | Build a hollow enclosure                                    | T11.01           | **Both orders work.** Filleting the four outer corners before the cavity pocket and filleting them after the cavity pocket gave the same solid: 99737.681168 mm³, bounding box 100 × 70 × 30 mm, one valid solid, four through-holes of d5 at (±32, ±18). When the fillet comes second, `fillet.Base` takes the pocket and not the pad. |
 | Blind cavity pocket and floor through-holes                                       | Hollow out a box and drill its floor                        | T11.01           | **Works.** The cavity sketch sits on the top face (Z = 30) with `pocket.Type = "Length"` and `pocket.Length = 24`, which leaves a 6 mm floor. The floor holes can be sketched on the cavity floor (Z = 6) or on the top face (Z = 30); both gave the same result. |
 | `shape.Solids`, `shape.isValid()`, `shape.Volume` and `shape.BoundBox`            | Measure a shape inside the CAD                              | T11.01           | **All exist.** `len(shape.Solids)` was 1 for every part of T11.01, `shape.isValid()` was True, `shape.Volume` matched the volume of the exported STEP and `shape.BoundBox` gave `XMin`, `XMax`, `YMin`, `YMax`, `ZMin` and `ZMax`. |
+## Qt and user folders
+
+Verified in task: T18.01
+
+| Call                                            | What it does                         | Verified                                                                                                 |
+| ----------------------------------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| `from PySide import QtCore, QtGui, QtWidgets`   | Import the Qt bindings               | Works on FreeCAD 1.0.1, Python 3.11.12, Qt 5.15.15 (`PySide2`); `QtCore.qVersion()` returns `"5.15.15"`. |
+| `QtWidgets.QDockWidget`                         | A dockable panel widget              | Present; `QtCore.Qt.RightDockWidgetArea` is the right dock area.                                         |
+| `QtCore.Signal`                                 | A signal on a `QObject` subclass     | Present; used for `succeeded` and `failed` on the worker thread.                                         |
+| `QtCore.QThread`                                | A background thread                  | Present; used to run HTTP calls off the GUI thread.                                                      |
+| `FreeCADGui.getMainWindow().addDockWidget(...)` | Add a dock widget to the main window | Present; `MainWindow` is `PySide2.QtWidgets.QMainWindow`.                                                |
+| `App.getUserAppDataDir()`                       | The user data directory              | Returns `%APPDATA%\FreeCAD\` on Windows.                                                                 |
+| `App.getUserMacroDir(True)`                     | The user macro directory             | Returns `%APPDATA%\FreeCAD\Macro\` on Windows.                                                           |
