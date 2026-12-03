@@ -15,6 +15,7 @@ The module is CAD-neutral: it knows about manifests, folders and paths.
 from __future__ import annotations
 
 import shutil
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TypeGuard
@@ -24,6 +25,7 @@ from aturb.agent.change_report import (
     build_change_report,
     write_change_report,
 )
+from aturb.agent.drift import drift_warnings
 from aturb.agent.generate import DEFAULT_PART_ID, GenerateResult, generate_part
 from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.params import extract_params, format_params_block
@@ -32,6 +34,7 @@ from aturb.agent.revisions import (
     REVISIONS_DIR_NAME,
     RevisionEntry,
     RevisionError,
+    WorkspaceHistory,
     active_revision_dir,
     ensure_history,
     is_verified_manifest,
@@ -54,6 +57,7 @@ from aturb.workspace.paths import resolve_inside
 
 MEASURED_FIELDS = ("volume", "bbox_size", "hole_count", "holes")
 ENGINEERING_HEADER = "Current engineering measurements (from STEP):"
+RECENT_INSTRUCTIONS = 5  # starting default
 EDITING_RULES = (
     "- Modify the existing part to apply ONLY the requested change.",
     "- Propagate a coupled dimensional change to every parameter and every "
@@ -91,6 +95,7 @@ def compose_edit_requirement(
     current_source: str,
     current_manifest: dict,
     engineering: EngineeringReport | None = None,
+    recent: Sequence[str] = (),
 ) -> str:
     """Return the requirement of one edit of a verified part.
 
@@ -100,15 +105,23 @@ def compose_edit_requirement(
     edit. The facts are the ones the manifest records and the measurements are
     the ones the exported STEP gives, so they come from an independent check
     of the exported geometry and not from an assumption.
+
+    When ``recent`` is non-empty, the earlier changes of this session are
+    listed before the requested change, oldest first.
     """
-    blocks = [
+    blocks: list[str] = []
+    if recent:
+        blocks.append("Earlier changes in this session (oldest first):")
+        blocks.extend(f"- {item}" for item in recent)
+        blocks.append("")
+    blocks.extend([
         "Requested change:",
         instruction.strip(),
         "",
         "Current verified part - measured facts (from an independent STEP "
         "check, not assumptions):",
         _facts(current_manifest),
-    ]
+    ])
     if engineering is not None:
         blocks.extend([
             "",
@@ -127,6 +140,18 @@ def compose_edit_requirement(
         *EDITING_RULES,
     ])
     return "\n".join(blocks)
+
+
+def _recent_edit_instructions(
+    history: WorkspaceHistory, limit: int = RECENT_INSTRUCTIONS,
+) -> tuple[str, ...]:
+    """Return the instructions of the last ``limit`` successful edits, oldest first."""
+    items = [
+        entry.instruction.strip()
+        for entry in history.revisions
+        if entry.kind == "edit" and entry.status == "ok" and entry.instruction.strip()
+    ]
+    return tuple(items[-limit:])
 
 
 def edit_part(
@@ -172,7 +197,8 @@ def edit_part(
     revision_id = next_revision_id(workspace, history)
     revision_dir = workspace / REVISIONS_DIR_NAME / revision_id
     requirement = compose_edit_requirement(
-        instruction, source, manifest, engineering=engineering)
+        instruction, source, manifest, engineering=engineering,
+        recent=_recent_edit_instructions(history))
     generated = generate_part(
         requirement=requirement, out_dir=revision_dir, client=client,
         runner=runner, settings=settings, pack=pack, timeout_s=timeout_s,
@@ -195,6 +221,9 @@ def edit_part(
     report = None
     if promoted:
         report = _change_report(parent_dir, revision_dir)
+        extra_warnings = drift_warnings(report, instruction)
+        if extra_warnings:
+            report = replace(report, warnings=report.warnings + extra_warnings)
         try:
             write_change_report(revision_dir, report)
         except OSError as exc:
