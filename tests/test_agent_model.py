@@ -389,7 +389,8 @@ def test_a_non_success_status_raises():
 
 def test_a_timeout_raises():
     """A timeout is refused and the message says so."""
-    client = _client(_failing_transport(TimeoutError("timed out")))
+    client = _client(
+        _failing_transport(TimeoutError("timed out")), max_retries=0)
 
     with pytest.raises(AgentError) as excinfo:
         client.complete(_request())
@@ -428,7 +429,7 @@ def test_the_client_calls_the_transport_once():
 )
 def test_the_api_key_is_in_no_error_message(failure):
     """No error message carries the API key."""
-    client = _client(_failing_transport(failure))
+    client = _client(_failing_transport(failure), max_retries=0)
 
     with pytest.raises(AgentError) as excinfo:
         client.complete(_request())

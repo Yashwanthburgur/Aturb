@@ -3,8 +3,9 @@
 The client makes the call recorded in
 [`docs/api_notes/model.md`](../../docs/api_notes/model.md): a non-streaming
 Chat Completions request, and a response that carries the generated text and
-the two token counts. It reads only the fields that note records, it never
-retries, and it never puts the API key in an error message.
+the two token counts. It reads only the fields that note records, retries
+transient transport failures inside one call, and never puts the API key in an
+error message.
 
 The reasoning effort is the one optional field of the request body. It is sent
 only when the configuration names one, so a request without one is exactly the
@@ -17,10 +18,12 @@ transport is the one that talks to the provider over `urllib.request`.
 from __future__ import annotations
 
 import json
+import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable
 
+from aturb.agent.http_retry import MAX_HTTP_RETRIES, request_with_retries
 from aturb.agent.types import AgentError, ModelRequest, ModelResponse
 
 CHAT_COMPLETIONS_PATH = "/chat/completions"
@@ -62,6 +65,8 @@ class HttpModelClient:
         endpoint: str = CHAT_COMPLETIONS_PATH,  # starting default
         provider: str = "",  # starting default
         reasoning_effort: str = "",  # starting default
+        max_retries: int = MAX_HTTP_RETRIES,
+        sleep_fn: Callable[[float], None] = time.sleep,
     ) -> None:
         """Take the configuration of the call and the transport that makes it."""
         self.base_url = base_url
@@ -72,6 +77,8 @@ class HttpModelClient:
         self.endpoint = endpoint
         self.provider = provider
         self.reasoning_effort = reasoning_effort
+        self.max_retries = max_retries
+        self.sleep_fn = sleep_fn
 
     @classmethod
     def from_settings(
@@ -109,7 +116,9 @@ class HttpModelClient:
             "Accept": "application/json",
         }
         try:
-            text = self.transport(url, body, headers, self.timeout)
+            text = request_with_retries(
+                self.transport, url, body, headers, self.timeout,
+                self.max_retries, self.sleep_fn)
         except urllib.error.HTTPError as exc:
             raise AgentError(
                 self._safe(
