@@ -1,0 +1,131 @@
+"""A thin loopback HTTP client of the ATURB viewer server.
+
+The client talks to the server's JSON API over ``127.0.0.1`` and imports
+nothing from ``aturb/`` or ``clients/viewer/``. It uses only the Python
+standard library and a loopback-direct opener so Windows system proxies never
+intercept the loopback address.
+"""
+
+from __future__ import annotations
+
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+DEFAULT_TIMEOUT_S = 600.0  # starting default
+
+
+class AturbApiError(Exception):
+    """An error returned by the ATURB server, or a connection failure."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+        self.message = message
+
+
+class AturbClient:
+    """A thin loopback HTTP client of the ATURB viewer server."""
+
+    def __init__(self, port: int, timeout_s: float = DEFAULT_TIMEOUT_S) -> None:
+        if not isinstance(port, int) or isinstance(port, bool):
+            raise ValueError(f"the port must be an integer, got {port!r}")
+        if not 1 <= port <= 65535:
+            raise ValueError(
+                f"the port must be between 1 and 65535, got {port}")
+        self.port = port
+        self.timeout_s = timeout_s
+        self.host = "127.0.0.1"
+        self._opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}))
+
+    def _request(self, method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
+        url = f"http://{self.host}:{self.port}{path}"
+        headers = {"Host": f"{self.host}:{self.port}"}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+        request = urllib.request.Request(
+            url, data=body, headers=headers, method=method)
+        try:
+            with self._opener.open(request, timeout=self.timeout_s) as response:
+                return response.status, response.read()
+        except urllib.error.HTTPError as exc:
+            raw = exc.read()
+            message = _error_message(exc, raw)
+            raise AturbApiError(exc.code, message) from None
+        except (urllib.error.URLError, ConnectionRefusedError, TimeoutError) as exc:
+            reason = getattr(exc, "reason", exc)
+            if isinstance(reason, TimeoutError) or isinstance(exc, TimeoutError):
+                raise AturbApiError(
+                    0, f"the ATURB server timed out on port {self.port}") from None
+            raise AturbApiError(
+                0, f"the ATURB server is not running on port {self.port}") from None
+
+    def _get_json(self, path: str) -> dict:
+        _, body = self._request("GET", path)
+        return json.loads(body)
+
+    def _post_json(self, path: str, payload: dict) -> dict:
+        body = json.dumps(payload).encode("utf-8")
+        _, body = self._request("POST", path, body)
+        return json.loads(body)
+
+    def get_manifest(self) -> dict:
+        """Return the manifest of the active revision."""
+        return self._get_json("/api/manifest")
+
+    def get_history(self) -> dict:
+        """Return the revision history of the workspace."""
+        return self._get_json("/api/history")
+
+    def download(self, kind: str, dest: Path) -> Path:
+        """Download one declared artifact to ``dest`` and return the path."""
+        if not isinstance(kind, str) or not kind.strip():
+            raise ValueError("the artifact kind is empty")
+        if "/" in kind or ".." in kind:
+            raise ValueError(
+                f"the artifact kind is not a safe token: {kind!r}")
+        dest = Path(dest)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        _, body = self._request("GET", f"/api/files/{kind}")
+        dest.write_bytes(body)
+        return dest
+
+    def edit(self, instruction: str) -> dict:
+        """Edit the active revision with the given instruction."""
+        return self._post_json("/api/edit", {"instruction": instruction})
+
+    def approve(self, revision_id: str) -> dict:
+        """Approve the pending revision."""
+        return self._post_json("/api/approve", {"revision_id": revision_id})
+
+    def reject(self, revision_id: str) -> dict:
+        """Reject the pending revision."""
+        return self._post_json("/api/reject", {"revision_id": revision_id})
+
+    def rollback(self, revision_id: str) -> dict:
+        """Make a verified revision the active one."""
+        return self._post_json("/api/rollback", {"revision_id": revision_id})
+
+    def generate(self, requirement: str) -> dict:
+        """Generate a new part from a requirement."""
+        return self._post_json("/api/generate", {"requirement": requirement})
+
+
+def _error_message(exc: urllib.error.HTTPError, raw: bytes) -> str:
+    """Return the server's error message, or a fallback."""
+    try:
+        payload = json.loads(raw)
+        message = payload.get("error")
+        if isinstance(message, str) and message.strip():
+            return message
+    except (ValueError, UnicodeDecodeError):
+        pass
+    reason = getattr(exc, "reason", None)
+    if reason:
+        return str(reason)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return f"HTTP {exc.code}"
