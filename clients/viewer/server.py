@@ -41,6 +41,7 @@ from clients.viewer.generate_api import (
     read_requirement,
     run_generation,
 )
+from clients.viewer.pending_files import resolve_pending_artifact
 from clients.viewer.workspace import (
     DECLARED_ARTIFACT_KINDS,
     ArtifactMissingError,
@@ -66,6 +67,7 @@ MIME_TYPES = {
 
 ENCODED_TRAVERSAL = ("%2e", "%2f", "%5c")
 FILE_PREFIX = "/api/files/"
+PENDING_FILES_PREFIX = "/api/pending/files/"
 GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
@@ -187,6 +189,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._serve_mesh()
             elif path.startswith(FILE_PREFIX):
                 self._serve_file(path[len(FILE_PREFIX):])
+            elif path.startswith(PENDING_FILES_PREFIX):
+                self._serve_pending_file(path[len(PENDING_FILES_PREFIX):])
             else:
                 self._serve_asset(path[1:])
         except ApiError as exc:
@@ -349,6 +353,27 @@ class ViewerHandler(BaseHTTPRequestHandler):
             200, body, "application/octet-stream",
             {"Content-Disposition":
              f'attachment; filename="{_download_name(target)}"'})
+
+    def _serve_pending_file(self, kind: str) -> None:
+        """Serve one declared artifact of the pending revision."""
+        root = Path(
+            self.viewer.workspace.history_root or self.viewer.workspace.root)
+        status, result = resolve_pending_artifact(root, kind)
+        if status != 200 or not isinstance(result, Path):
+            message = result if isinstance(
+                result, str) else "pending artifact not available"
+            self._send_json(status, {"error": message})
+            return
+        try:
+            body = result.read_bytes()
+        except OSError:
+            self._send_json(
+                404, {"error": f"pending artifact not available: {kind}"})
+            return
+        self._send_bytes(
+            200, body, "application/octet-stream",
+            {"Content-Disposition":
+             f'attachment; filename="{_download_name(result)}"'})
 
     def _send_json(self, status: int, payload: dict) -> None:
         """Answer with a JSON body."""

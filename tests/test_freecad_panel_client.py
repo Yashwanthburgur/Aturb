@@ -40,6 +40,17 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+        elif self.path.startswith("/api/pending/files/"):
+            kind = self.path[len("/api/pending/files/"):]
+            if kind == "native_file":
+                body = b"pending-native"
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._send_json(404, {"error": "no pending revision"})
         else:
             self._send_json(404, {"error": "not found"})
 
@@ -138,3 +149,14 @@ def test_closed_port_raises_aturb_api_error():
         client.get_manifest()
     assert exc.value.status == 0
     assert f"not running on port {port}" in exc.value.message
+
+
+def test_download_pending_round_trip_and_404(server, tmp_path):
+    port = server.server_address[1]
+    client = AturbClient(port)
+    dest = tmp_path / "cand.FCStd"
+    client.download_pending("native_file", dest)
+    assert dest.read_bytes() == b"pending-native"
+    with pytest.raises(AturbApiError) as exc:
+        client.download_pending("step_file", tmp_path / "cand.step")
+    assert exc.value.status == 404

@@ -81,6 +81,13 @@ class AturbClient:
 
     def download(self, kind: str, dest: Path) -> Path:
         """Download one declared artifact to ``dest`` and return the path."""
+        return self._download(kind, dest, "/api/files/")
+
+    def download_pending(self, kind: str, dest: Path) -> Path:
+        """Download one declared artifact of the pending revision."""
+        return self._download(kind, dest, "/api/pending/files/")
+
+    def _download(self, kind: str, dest: Path, prefix: str) -> Path:
         if not isinstance(kind, str) or not kind.strip():
             raise ValueError("the artifact kind is empty")
         if "/" in kind or ".." in kind:
@@ -88,7 +95,7 @@ class AturbClient:
                 f"the artifact kind is not a safe token: {kind!r}")
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        _, body = self._request("GET", f"/api/files/{kind}")
+        _, body = self._request("GET", f"{prefix}{kind}")
         dest.write_bytes(body)
         return dest
 

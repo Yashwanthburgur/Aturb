@@ -297,3 +297,32 @@ def test_no_answer_names_a_path_of_the_host(served, tmp_path):
     for text in answers:
         assert escaped not in text
         assert SECRET not in text
+
+
+def test_pending_files_returns_404_when_no_revision_is_pending(served):
+    """The pending-files endpoint answers 404 when no revision waits."""
+    server, _, _ = served
+    status, body = _request(server, "GET", "/api/pending/files/native_file",
+                            host=f"127.0.0.1:{server.bound_port}")
+    assert status == 404
+    assert b"no pending revision" in body
+
+
+def test_pending_files_returns_candidate_bytes_when_pending(served):
+    """The pending-files endpoint serves the candidate bytes when pending."""
+    server, _, _ = served
+    assert _json(server, "/api/edit", {"instruction": INSTRUCTION})[0] == 200
+    for kind in ("native_file", "step_file"):
+        status, body = _request(server, "GET", f"/api/pending/files/{kind}",
+                                host=f"127.0.0.1:{server.bound_port}")
+        assert status == 200
+        assert len(body) > 0
+
+
+def test_pending_files_rejects_unknown_kind(served):
+    """The pending-files endpoint refuses an unknown artifact kind."""
+    server, _, _ = served
+    assert _json(server, "/api/edit", {"instruction": INSTRUCTION})[0] == 200
+    status, body = _request(server, "GET", "/api/pending/files/bogus",
+                            host=f"127.0.0.1:{server.bound_port}")
+    assert status == 404

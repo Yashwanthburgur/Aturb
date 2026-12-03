@@ -6,12 +6,14 @@ import contextlib
 import threading
 from pathlib import Path
 
+import pytest
+
 from aturb.agent.config import agent_settings
 from aturb.agent.generate import generate_part
 from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.types import ModelRequest, ModelResponse
 from aturb.packs import load_manifest
-from clients.freecad_panel.api_client import AturbClient
+from clients.freecad_panel.api_client import AturbApiError, AturbClient
 from clients.viewer.edit_api import EditService
 from clients.viewer.server import ViewerServer
 from clients.viewer.workspace import load_workspace
@@ -99,7 +101,16 @@ def test_panel_client_against_real_server(tmp_path, monkeypatch):
         result = api.edit("second change")
         assert result["status"] == "pending"
         rev_id = result["revision_id"]
+        cand_native = tmp_path / "cand.FCStd"
+        api.download_pending("native_file", cand_native)
+        assert cand_native.is_file() and cand_native.stat().st_size > 0
+        cand_step = tmp_path / "cand.step"
+        api.download_pending("step_file", cand_step)
+        assert cand_step.is_file() and cand_step.stat().st_size > 0
         api.approve(rev_id)
+        with pytest.raises(AturbApiError) as exc:
+            api.download_pending("native_file", tmp_path / "cand2.FCStd")
+        assert exc.value.status == 404
         history = api.get_history()
         assert history["active_revision"] == rev_id
         step_path = tmp_path / "out.step"
