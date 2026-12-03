@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import threading
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -11,9 +12,12 @@ import pytest
 from aturb.agent.config import agent_settings
 from aturb.agent.generate import generate_part
 from aturb.agent.generate_cli import write_generate_manifest
+from aturb.agent.seed import seed_workspace
 from aturb.agent.types import ModelRequest, ModelResponse
-from aturb.packs import load_manifest
+from aturb.config import active_pack, load_config, timeout_s
+from aturb.packs import default_packs_root, discover, load_manifest, load_runner
 from clients.freecad_panel.api_client import AturbApiError, AturbClient
+from clients.freecad_panel.doc_sync import has_active_part
 from clients.viewer.edit_api import EditService
 from clients.viewer.server import ViewerServer
 from clients.viewer.workspace import load_workspace
@@ -21,6 +25,7 @@ from packs.stub.runner import StubRunner
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 STUB_PACK = load_manifest(REPO_ROOT / "packs" / "stub" / "pack.toml")
+LOCAL_CONFIG = REPO_ROOT / "aturb.local.toml"
 GOOD = "# Units: millimetres\nLENGTH_MM = 120.0\nWIDTH_MM = 60.0\n"
 INSTRUCTION = "Make the plate 10 mm thick"
 
@@ -122,3 +127,32 @@ def test_panel_client_against_real_server(tmp_path, monkeypatch):
         api.rollback("r0001")
         history = api.get_history()
         assert history["active_revision"] == "r0001"
+
+
+@pytest.mark.freecad
+def test_panel_client_against_real_freecad_workspace(tmp_path):
+    if not LOCAL_CONFIG.is_file():
+        pytest.skip("the local FreeCAD configuration is not on this machine")
+    cfg = load_config(LOCAL_CONFIG)
+    root = default_packs_root()
+    manifests = discover(root)
+    name = active_pack(cfg)
+    runner = load_runner(name, cfg, root)
+    pack = manifests[name]
+    seconds = timeout_s(cfg)
+    part_file = (REPO_ROOT / "evals" / "tasks" / "plate_2holes" / "project"
+                 / "parts" / "plt0001_base_plate.py")
+    workspace = tmp_path / "workspace"
+    result = seed_workspace(part_file, workspace,
+                            "plt0001", runner, pack, seconds)
+    assert result.status == "ok", result.error
+    service = _service(_FakeClient([GOOD]))
+    with _serving(workspace, service) as server:
+        port = server.server_address[1]
+        api = AturbClient(port)
+        manifest = api.get_manifest()
+        assert has_active_part(manifest) is True
+        dest = tmp_path / "plate.FCStd"
+        api.download("native_file", dest)
+        assert dest.is_file() and dest.stat().st_size > 0
+        assert zipfile.is_zipfile(dest)

@@ -17,10 +17,24 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 PANEL_DIR = REPO_ROOT / "clients" / "freecad_panel"
 
 
+class _FakeViewObject:
+    def __init__(self):
+        self.Visibility = False
+
+
+class _FakeObj:
+    def __init__(self, type_id, in_list=()):
+        self.TypeId = type_id
+        self.InList = list(in_list)
+        self.ViewObject = _FakeViewObject()
+        self.Tip: object = None
+
+
 class _FakeDoc:
-    def __init__(self, name):
+    def __init__(self, name, objects):
         self.Name = name
         self.Label = name
+        self.Objects = objects
 
 
 class _FakeApp:
@@ -28,6 +42,7 @@ class _FakeApp:
         self._docs = {}
         self._counter = 0
         self._tmp = tmp_path
+        self.active_doc = None
 
     def getUserAppDataDir(self):
         return str(self._tmp)
@@ -38,12 +53,57 @@ class _FakeApp:
     def openDocument(self, path):
         self._counter += 1
         name = f"Doc{self._counter}"
-        doc = _FakeDoc(name)
+        body = _FakeObj("PartDesign::Body")
+        tip = _FakeObj("PartDesign::Pad", in_list=[body])
+        body.Tip = tip
+        sketch = _FakeObj("Sketcher::SketchObject", in_list=[body])
+        part = _FakeObj("Part::Feature")
+        doc = _FakeDoc(name, [body, tip, sketch, part])
         self._docs[name] = doc
         return doc
 
     def closeDocument(self, name):
         self._docs.pop(name, None)
+
+    def setActiveDocument(self, name):
+        self.active_doc = name
+
+
+class _FakeView:
+    def __init__(self):
+        self.isometric_called = False
+        self.fit_all_called = False
+
+    def viewIsometric(self):
+        self.isometric_called = True
+
+    def fitAll(self):
+        self.fit_all_called = True
+
+
+class _FakeGuiDoc:
+    def __init__(self, view):
+        self.ActiveView = view
+
+
+class _FakeGui:
+    def __init__(self):
+        self.active_doc = None
+        self._view = _FakeView()
+        self._gdoc: _FakeGuiDoc | None = _FakeGuiDoc(self._view)
+
+    def setActiveDocument(self, name):
+        self.active_doc = name
+
+    def getDocument(self, name):
+        return self._gdoc
+
+    def updateGui(self):
+        pass
+
+
+def _sync_schedule(fn):
+    fn()
 
 
 def test_friendly_error_status_0():
@@ -165,3 +225,75 @@ def test_macro_does_not_use_bare_file():
     text = (PANEL_DIR / "ATURB.FCMacro").read_text(encoding="utf-8")
     assert 'globals().get("__file__")' in text
     assert text.count("__file__") == text.count('globals().get("__file__")')
+
+
+def test_open_active_activates_and_fits(tmp_path):
+    app = _FakeApp(tmp_path)
+    gui = _FakeGui()
+    sync = DocumentSync(app=app, gui=gui, schedule_fn=_sync_schedule,
+                        cache_dir=tmp_path / "cache")
+    p = tmp_path / "test.FCStd"
+    p.write_bytes(b"fake")
+    name = sync.open_active(p)
+    assert app.active_doc == name
+    assert gui.active_doc == name
+    doc = app._docs[name]
+    body = next(o for o in doc.Objects if o.TypeId == "PartDesign::Body")
+    tip = body.Tip
+    sketch = next(o for o in doc.Objects if o.TypeId ==
+                  "Sketcher::SketchObject")
+    part = next(o for o in doc.Objects if o.TypeId == "Part::Feature")
+    assert body.ViewObject.Visibility is True
+    assert tip.ViewObject.Visibility is True
+    assert sketch.ViewObject.Visibility is False
+    assert part.ViewObject.Visibility is True
+    assert gui._view.isometric_called
+    assert gui._view.fit_all_called
+
+
+def test_open_candidate_activates_and_fits(tmp_path):
+    app = _FakeApp(tmp_path)
+    gui = _FakeGui()
+    sync = DocumentSync(app=app, gui=gui, schedule_fn=_sync_schedule,
+                        cache_dir=tmp_path / "cache")
+    active = tmp_path / "active.FCStd"
+    active.write_bytes(b"a")
+    candidate = tmp_path / "candidate.FCStd"
+    candidate.write_bytes(b"c")
+    sync.open_active(active)
+    name = sync.open_candidate(candidate)
+    assert app.active_doc == name
+    assert gui.active_doc == name
+    assert gui._view.isometric_called
+    assert gui._view.fit_all_called
+
+
+def test_fit_view_no_active_view(tmp_path):
+    app = _FakeApp(tmp_path)
+    gui = _FakeGui()
+    gui._gdoc = None
+    sync = DocumentSync(app=app, gui=gui, schedule_fn=_sync_schedule,
+                        cache_dir=tmp_path / "cache")
+    p = tmp_path / "test.FCStd"
+    p.write_bytes(b"fake")
+    sync.open_active(p)
+
+
+def test_has_active_part_real_manifest_shape():
+    seeded = {
+        "status": "ok", "part_id": "plt0001", "stop_reason": "built",
+        "attempts": 1, "input_tokens": 100, "output_tokens": 50,
+        "cost_usd": 0.0, "prompt_version": "abc123", "build_status": "ok",
+        "failure_kind": "", "error": "", "conventions": [],
+        "part_file": "project/parts/plt0001_candidate.py",
+        "step_file": "project/out/plt0001/plt0001.step",
+        "native_file": "project/out/plt0001/plt0001.FCStd",
+        "is_valid": True, "is_single_solid": True,
+        "volume": 1000.0, "bbox_size": [10.0, 10.0, 10.0],
+        "hole_count": 0, "holes": [],
+        "engineering": {}, "assembly": {},
+    }
+    assert has_active_part(seeded) is True
+    assert has_active_part({}) is False
+    assert has_active_part({"status": "error", "part_id": "plt0001"}) is False
+    assert has_active_part({"status": "ok"}) is False

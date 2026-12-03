@@ -1,13 +1,15 @@
 """Document sync and error formatting for the ATURB FreeCAD panel.
 
-This module imports only the Python standard library. FreeCAD is imported
-lazily inside the methods that need it, so the module imports and runs in
-offline pytest without FreeCAD installed.
+This module imports only the Python standard library. FreeCAD, FreeCADGui and
+PySide are imported lazily inside the methods that need them, so the module
+imports and runs in offline pytest without FreeCAD or Qt installed.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+
+FIT_VIEW_DELAY_MS = 100  # starting default
 
 
 def friendly_error(exc: Exception) -> str:
@@ -50,8 +52,12 @@ def _safe_token(value: object) -> str:
 class DocumentSync:
     """Open and close FreeCAD documents for the active and candidate revisions."""
 
-    def __init__(self, app=None, cache_dir: Path | None = None) -> None:
+    def __init__(self, app=None, cache_dir: Path | None = None,
+                 gui=None, schedule_fn=None) -> None:
         self._app = app
+        self._gui = gui
+        self._gui_tried = gui is not None
+        self._schedule_fn = schedule_fn
         self._cache_dir = Path(cache_dir) if cache_dir is not None else None
         self._active_doc_name: str | None = None
         self._candidate_doc_name: str | None = None
@@ -62,6 +68,16 @@ class DocumentSync:
             import FreeCAD
             self._app = FreeCAD
         return self._app
+
+    def _gui_or_import(self):
+        if not self._gui_tried:
+            self._gui_tried = True
+            try:
+                import FreeCADGui
+                self._gui = FreeCADGui
+            except Exception:
+                self._gui = None
+        return self._gui
 
     def _cache_dir_path(self) -> Path:
         if self._cache_dir is None:
@@ -85,6 +101,7 @@ class DocumentSync:
             app.closeDocument(self._active_doc_name)
         doc = app.openDocument(str(fcstd_path))
         self._active_doc_name = doc.Name
+        self._show_document(doc)
         return doc.Name
 
     def open_candidate(self, fcstd_path: Path) -> str:
@@ -98,6 +115,7 @@ class DocumentSync:
         except Exception:
             pass
         self._candidate_doc_name = doc.Name
+        self._show_document(doc)
         return doc.Name
 
     def close_candidate(self) -> None:
@@ -106,3 +124,76 @@ class DocumentSync:
         if self._candidate_doc_name and self._candidate_doc_name in app.listDocuments():
             app.closeDocument(self._candidate_doc_name)
         self._candidate_doc_name = None
+
+    def _set_visible(self, obj) -> None:
+        view = getattr(obj, "ViewObject", None)
+        if view is not None:
+            try:
+                view.Visibility = True
+            except Exception:
+                pass
+
+    def _show_document(self, doc) -> None:
+        app = self._app_or_import()
+        if hasattr(app, "setActiveDocument"):
+            try:
+                app.setActiveDocument(doc.Name)
+            except Exception:
+                pass
+        gui = self._gui_or_import()
+        if gui is None:
+            return
+        if hasattr(gui, "setActiveDocument"):
+            try:
+                gui.setActiveDocument(doc.Name)
+            except Exception:
+                pass
+        for obj in getattr(doc, "Objects", ()):
+            type_id = getattr(obj, "TypeId", "")
+            if type_id == "PartDesign::Body":
+                self._set_visible(obj)
+                tip = getattr(obj, "Tip", None)
+                if tip is not None:
+                    self._set_visible(tip)
+            elif type_id.startswith("Part::"):
+                in_list = getattr(obj, "InList", ())
+                if not any(getattr(p, "TypeId", "") == "PartDesign::Body" for p in in_list):
+                    self._set_visible(obj)
+        if hasattr(gui, "updateGui"):
+            try:
+                gui.updateGui()
+            except Exception:
+                pass
+        self._schedule_fit_view(doc, gui)
+
+    def _schedule_fit_view(self, doc, gui) -> None:
+        def _fit_view():
+            gdoc = None
+            if hasattr(gui, "getDocument"):
+                try:
+                    gdoc = gui.getDocument(doc.Name)
+                except Exception:
+                    gdoc = None
+            if gdoc is None:
+                gdoc = getattr(gui, "ActiveDocument", None)
+            view = getattr(gdoc, "ActiveView", None) if gdoc else None
+            if view is None:
+                return
+            if hasattr(view, "viewIsometric"):
+                try:
+                    view.viewIsometric()
+                except Exception:
+                    pass
+            if hasattr(view, "fitAll"):
+                try:
+                    view.fitAll()
+                except Exception:
+                    pass
+        if self._schedule_fn is not None:
+            self._schedule_fn(_fit_view)
+            return
+        try:
+            from PySide import QtCore
+            QtCore.QTimer.singleShot(FIT_VIEW_DELAY_MS, _fit_view)
+        except Exception:
+            _fit_view()
