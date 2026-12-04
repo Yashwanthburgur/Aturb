@@ -1,0 +1,145 @@
+"""Build the widget tree of the ATURB dock panel.
+
+PySide2 only. Kept separate from ``panel.py`` so the panel class stays
+readable; every widget is created here and wired to the panel's slots.
+"""
+
+from __future__ import annotations
+
+from PySide import QtCore, QtWidgets
+
+from clients.freecad_panel.cards import (
+    PromptEdit,
+    WelcomeCard,
+    make_button,
+    make_frame,
+    make_label,
+    make_toggle,
+)
+from clients.freecad_panel.theme import (
+    NOTICE_TEXT,
+    PROMPT_PLACEHOLDER,
+    WELCOME_HINT,
+    WELCOME_TITLE,
+)
+
+
+def build_panel_ui(panel, default_port: int) -> None:
+    """Create the panel's widget tree and attach it to ``panel``."""
+    root = QtWidgets.QWidget()
+    root.setObjectName("AturbDockRoot")
+    root.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    layout = QtWidgets.QVBoxLayout(root)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(0)
+
+    header = QtWidgets.QWidget()
+    header.setObjectName("AturbHeaderBar")
+    header.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    row = QtWidgets.QHBoxLayout(header)
+    row.setContentsMargins(10, 6, 10, 6)
+    row.setSpacing(8)
+    titles = QtWidgets.QVBoxLayout()
+    titles.setSpacing(0)
+    titles.addWidget(make_label("ATURB", "AturbHeaderTitle"))
+    panel._subtitle = make_label("Not connected", "AturbHeaderSubtitle")
+    titles.addWidget(panel._subtitle)
+    row.addLayout(titles)
+    row.addStretch(1)
+    panel._status_pill = make_label("Disconnected", "AturbStatusPill")
+    panel._status_pill.setProperty("state", "muted")
+    row.addWidget(panel._status_pill)
+    panel._history_toggle = make_toggle(
+        "History (0)", panel._on_history_toggle)
+    row.addWidget(panel._history_toggle)
+    panel._port_toggle = make_toggle("Port", panel._on_port_toggle, True)
+    row.addWidget(panel._port_toggle)
+    layout.addWidget(header)
+
+    drawer = make_frame("AturbConnectDrawer")
+    outer = QtWidgets.QVBoxLayout(drawer)
+    outer.setContentsMargins(10, 6, 10, 6)
+    outer.setSpacing(4)
+    row = QtWidgets.QHBoxLayout()
+    row.setSpacing(6)
+    row.addWidget(make_label("Port", "AturbCardMuted"))
+    panel._port_spin = QtWidgets.QSpinBox()
+    panel._port_spin.setRange(1, 65535)
+    panel._port_spin.setValue(default_port)
+    row.addWidget(panel._port_spin)
+    panel._connect_btn = make_button(
+        "Connect", "AturbConnectBtn", panel._on_connect)
+    row.addWidget(panel._connect_btn)
+    row.addStretch(1)
+    outer.addLayout(row)
+    outer.addWidget(make_label(NOTICE_TEXT, "AturbNotice", wrap=True))
+    panel._connect_drawer = drawer
+    layout.addWidget(drawer)
+
+    drawer = make_frame("AturbHistoryDrawer")
+    hlayout = QtWidgets.QVBoxLayout(drawer)
+    hlayout.setContentsMargins(10, 6, 10, 6)
+    hlayout.setSpacing(4)
+    panel._history = QtWidgets.QListWidget()
+    panel._history.setObjectName("AturbHistoryList")
+    panel._history.setMaximumHeight(140)
+    hlayout.addWidget(panel._history)
+    panel._rollback_btn = make_button(
+        "Rollback to Selected", "AturbRollbackBtn", panel._on_rollback)
+    hlayout.addWidget(panel._rollback_btn)
+    drawer.setVisible(False)
+    panel._history_drawer = drawer
+    layout.addWidget(drawer)
+
+    panel._feed_scroll = QtWidgets.QScrollArea()
+    panel._feed_scroll.setObjectName("AturbFeedScroll")
+    panel._feed_scroll.setWidgetResizable(True)
+    panel._feed_scroll.setFrameShape(QtWidgets.QFrame.NoFrame)
+    panel._feed_scroll.setHorizontalScrollBarPolicy(
+        QtCore.Qt.ScrollBarAlwaysOff)
+    container = QtWidgets.QWidget()
+    container.setObjectName("AturbFeedContainer")
+    container.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+    panel._feed_layout = QtWidgets.QVBoxLayout(container)
+    panel._feed_layout.setContentsMargins(10, 10, 10, 10)
+    panel._feed_layout.setSpacing(8)
+    panel._welcome_card = WelcomeCard(WELCOME_TITLE, WELCOME_HINT)
+    panel._feed_layout.addWidget(panel._welcome_card)
+    panel._feed_layout.addStretch(1)
+    panel._feed_scroll.setWidget(container)
+    layout.addWidget(panel._feed_scroll, 1)
+
+    bar = make_frame("AturbReviewBar")
+    row = QtWidgets.QHBoxLayout(bar)
+    row.setContentsMargins(10, 6, 10, 6)
+    row.setSpacing(8)
+    row.addWidget(make_label(
+        "Candidate open in FreeCAD", "AturbReviewHint"))
+    row.addStretch(1)
+    panel._approve_btn = make_button(
+        "Approve", "AturbApproveBtn", panel._on_approve)
+    row.addWidget(panel._approve_btn)
+    panel._reject_btn = make_button(
+        "Reject", "AturbRejectBtn", panel._on_reject)
+    row.addWidget(panel._reject_btn)
+    bar.setVisible(False)
+    panel._review_bar = bar
+    layout.addWidget(bar)
+
+    bar = make_frame("AturbComposerBar")
+    row = QtWidgets.QHBoxLayout(bar)
+    row.setContentsMargins(10, 8, 10, 8)
+    row.setSpacing(8)
+    panel._prompt = PromptEdit()
+    panel._prompt.setObjectName("AturbPromptInput")
+    panel._prompt.setPlaceholderText(PROMPT_PLACEHOLDER)
+    panel._prompt.setFixedHeight(68)
+    panel._prompt.submit_requested.connect(panel._on_send)
+    row.addWidget(panel._prompt, 1)
+    panel._send_btn = make_button("Send", "AturbSendBtn", panel._on_send)
+    row.addWidget(panel._send_btn)
+    layout.addWidget(bar)
+
+    panel.setWidget(root)
+    panel._set_badge("disconnected")
+    panel._set_busy(False)
