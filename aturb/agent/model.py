@@ -17,6 +17,7 @@ transport is the one that talks to the provider over `urllib.request`.
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 import urllib.error
@@ -146,17 +147,39 @@ class HttpModelClient:
 
         The reasoning effort is optional: it is sent only when the
         configuration names one, so a request without one carries exactly the
-        fields it carried before.
+        fields it carried before. A request without images carries the prompt
+        as a plain string, exactly as before; a request with images carries a
+        list of content parts, one text part followed by one image part per
+        image, in order.
         """
         body: dict[str, Any] = {
             "model": request.model or self.model,
-            "messages": [{"role": "user", "content": request.prompt}],
+            "messages": [{"role": "user", "content": self._user_content(request)}],
             "max_tokens": request.max_output_tokens,
             "stream": False,
         }
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
         return body
+
+    def _user_content(self, request: ModelRequest) -> Any:
+        """Return the user message content for the request.
+
+        Without images the content is the prompt string, byte-for-byte what
+        was sent before images existed. With images it is a list of content
+        parts: one text part, then one ``image_url`` part per image, in the
+        order the images were attached.
+        """
+        if not request.images:
+            return request.prompt
+        content: list[dict[str, Any]] = [{"type": "text", "text": request.prompt}]
+        for image in request.images:
+            encoded = base64.b64encode(image.data).decode("ascii")
+            content.append({
+                "type": "image_url",
+                "image_url": {"url": f"data:{image.media_type};base64,{encoded}"},
+            })
+        return content
 
     def _parse_response(self, text: str) -> ModelResponse:
         """Read the generated text and the token counts out of the response."""
@@ -247,3 +270,18 @@ def _response_text(payload: dict[str, Any]) -> str | None:
 def _is_count(value: Any) -> bool:
     """Return True when a value is a whole number of tokens."""
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def vision_client_from_config(cfg: dict) -> HttpModelClient:
+    """Build the vision client from the configuration.
+
+    The vision role starts from the ``[agent]`` settings and overrides the
+    keys named in ``[agent.vision]``. The API key is read from the
+    environment variable the vision role names, exactly as the text role
+    reads its own; a missing key raises the same error the text factory
+    raises.
+    """
+    from aturb.agent.config import read_api_key, vision_settings
+
+    settings = vision_settings(cfg)
+    return HttpModelClient.from_settings(settings, read_api_key(settings))

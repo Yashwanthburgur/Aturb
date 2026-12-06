@@ -46,6 +46,7 @@ DEFAULTS: dict[str, object] = {
     "output_price_per_mtok": 0.0,  # starting default
     "timeout_s": 120,  # starting default
     "reasoning_effort": "",  # starting default
+    "image_token_estimate": 1500,  # starting default
 }
 
 LOOP_LIMITS = (
@@ -107,6 +108,48 @@ def _reasoning_effort(value: object) -> str:
         raise AgentConfigError(
             "the agent setting 'reasoning_effort' must not hold whitespace")
     return stripped
+
+
+VISION_KEYS = (
+    "provider",
+    "model",
+    "base_url",
+    "api_key_env",
+    "max_input_tokens",
+    "max_output_tokens",
+    "max_cost_usd",
+)
+
+
+def vision_settings(cfg: dict) -> dict:
+    """Return the settings of the vision role, with the agent defaults filled in.
+
+    The vision role starts from the resolved ``[agent]`` settings and
+    overrides any of ``provider``, ``model``, ``base_url``, ``api_key_env``,
+    ``max_input_tokens``, ``max_output_tokens`` and ``max_cost_usd`` that the
+    ``[agent.vision]`` section names. Every other key keeps the ``[agent]``
+    value. The returned dict carries a ``sources`` mapping that records, for
+    every key, whether it came from ``agent`` or from ``agent.vision``, so a
+    diagnostic can say where each value came from.
+    """
+    section = cfg.get("agent", {})
+    if not isinstance(section, dict):
+        raise AgentError(
+            "the 'agent' section of the configuration is not a table")
+    vision = section.get("vision", {})
+    if not isinstance(vision, dict):
+        raise AgentError(
+            "the 'agent.vision' section of the configuration is not a table")
+    merged = {key: value for key, value in section.items() if key != "vision"}
+    for key in VISION_KEYS:
+        if key in vision:
+            merged[key] = vision[key]
+    settings = agent_settings({"agent": merged})
+    settings["sources"] = {
+        key: ("agent.vision" if key in vision else "agent")
+        for key in settings
+    }
+    return settings
 
 
 def read_api_key(settings: dict, env: Mapping[str, str] | None = None) -> str:

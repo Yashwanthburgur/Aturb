@@ -33,3 +33,14 @@ timeout_s = 120                         # starting default
 # "high" or "none". Leave it empty and the request carries no reasoning
 # effort at all, which is exactly the request that was sent before.
 reasoning_effort = ""                   # starting default
+# Optional. The vision role is used for image inputs. Every key it names
+# overrides the matching [agent] key; every key it omits falls back to
+# [agent]. Delete the section to use [agent] for everything.
+# [agent.vision]
+# provider = "openai_compatible"          # starting default
+# model = ""                              # the vision model identifier to send
+# base_url = ""                           # the endpoint of the vision provider
+# api_key_env = "ATURB_AGENT_API_KEY"     # starting default
+# max_input_tokens = 20000                # starting default
+# max_output_tokens = 8000                # starting default
+# max_cost_usd = 0.50                     # starting default

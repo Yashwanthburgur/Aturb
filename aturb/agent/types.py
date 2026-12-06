@@ -24,18 +24,45 @@ class AgentError(Exception):
     """Raised when the agent boundary cannot do what it was asked to do."""
 
 
+IMAGE_MEDIA_TYPES = frozenset({"image/png", "image/jpeg"})
+
+
+@dataclass(frozen=True)
+class ImageInput:
+    """One image attached to a model request.
+
+    ``media_type`` is the MIME type of the encoded bytes in ``data``;
+    ``label`` is an optional human-readable name for diagnostics.
+    """
+
+    media_type: str
+    data: bytes
+    label: str = ""
+
+    def __post_init__(self) -> None:
+        """Check the media type and the payload."""
+        if self.media_type not in IMAGE_MEDIA_TYPES:
+            raise ValueError(
+                f"media_type must be one of {sorted(IMAGE_MEDIA_TYPES)}, "
+                f"got {self.media_type!r}")
+        if not self.data:
+            raise ValueError("data must not be empty")
+
+
 @dataclass(frozen=True)
 class ModelRequest:
     """The request that goes to the model.
 
     ``prompt`` is the exact text that is sent, ``model`` is the model
     identifier sent with it, and ``max_output_tokens`` is the cap on the
-    answer.
+    answer. ``images`` carries the images attached to the request, in the
+    order they are sent.
     """
 
     prompt: str
     model: str
     max_output_tokens: int
+    images: tuple[ImageInput, ...] = ()
 
 
 @dataclass(frozen=True)

@@ -167,7 +167,10 @@ def run_attempt(
 
     prompt = compose_prompt(prepared.pack_prompt,
                             prepared.requirement, feedback)
-    estimated_input = estimate_input_tokens(prompt)
+    request = ModelRequest(prompt=prompt, model=model,
+                           max_output_tokens=int(max_output))
+    image_token_estimate = int(_number(settings, "image_token_estimate"))
+    estimated_input = estimate_request_tokens(request, image_token_estimate)
     if estimated_input > max_input:
         return _failed_attempt("", f"the prompt is over the input token cap: "
                                f"{estimated_input} tokens > {max_input:g}")
@@ -178,8 +181,6 @@ def run_attempt(
                                f"{estimated_cost:.6f} USD > {max_cost:.6f} USD")
 
     version = prompt_version(prompt)
-    request = ModelRequest(prompt=prompt, model=model,
-                           max_output_tokens=int(max_output))
     try:
         response = client.complete(request)
     except Exception as exc:
@@ -229,6 +230,21 @@ def build_run(
 def estimate_input_tokens(text: str) -> int:
     """Return the estimated number of input tokens of a prompt."""
     return math.ceil(len(text) / CHARS_PER_TOKEN)
+
+
+def estimate_request_tokens(
+    request: ModelRequest,
+    image_token_estimate: int = int(DEFAULTS["image_token_estimate"]),
+) -> int:
+    """Return the estimated number of input tokens of a request.
+
+    The text of the prompt is estimated as before; each attached image adds
+    ``image_token_estimate`` tokens. The estimate is a pre-call guess only:
+    the provider-reported ``input_tokens`` of the response is never replaced
+    by it.
+    """
+    return (estimate_input_tokens(request.prompt)
+            + len(request.images) * image_token_estimate)
 
 
 def compute_cost_usd(input_tokens: int, output_tokens: int,
