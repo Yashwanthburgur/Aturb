@@ -5,6 +5,7 @@ description = "AI agent that does mechanical CAD work by writing, running and ch
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "build123d>=0.13.0",
+    "pillow>=13.0.0",
     "pyyaml>=6.0.3",
 ]
 
