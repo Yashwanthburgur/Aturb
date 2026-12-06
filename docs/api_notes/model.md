@@ -91,3 +91,23 @@ Keys of `choices[0].message`: `content`, `reasoning_content`, `refusal`, `role`.
    no request was sent.
 4. Compare the printed fields with the tables above and update the rows that
    changed, keeping the task ID `T5.03`.
+## Multimodal input
+
+Verified on 2026-12-06 with `tools/spikes/vlm_read.py` against the configured
+`[agent]` model in `aturb.local.toml` (`minimaxai/minimax-m3.1-flash`,
+base URL `https://integrate.api.nvidia.com/v1`).
+
+| Call or behaviour                                                                                                                                                                          | Purpose                           | Verified in task | Notes                                                                                                                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST {base_url}/chat/completions` with a user message whose `content` is a list of `{"type": "text", ...}` and `{"type": "image_url", "image_url": {"url": "data:image/png;base64,..."}}` | Send one image plus a prompt      | T19.14           | Answered **HTTP 200**. The configured default model accepted the `image_url` data-URI payload; no separate vision model was required. |
+| Reply to `Describe this shape in one sentence.` with the stub plate render attached                                                                                                        | Check the model can see the image | T19.14           | Answered: "A flat, rectangular gray-blue plate with two circular holes, one near each end, shown in an isometric view."               |
+| `usage` on the multimodal call                                                                                                                                                             | Token accounting                  | T19.14           | `prompt_tokens=763`, `completion_tokens=74`, `total_tokens=837`.                                                                      |
+
+The request body used `max_tokens = 512` and `stream = false`. The image was
+sent as a base64 data URI with media type `image/png`. The API key was read
+from the environment or the local `.env` and was never printed.
+
+The standard OpenAI-compatible `image_url` data-URI payload format is
+therefore verified for the configured model. A dedicated vision-capable model
+can still be selected later via `[agent.vision]` (see `aturb.example.toml`);
+nothing in this verification requires it.
