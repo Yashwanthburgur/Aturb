@@ -12,36 +12,21 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import cast
 from urllib.parse import unquote, urlsplit
 
-from clients.viewer import assembly_edit_api
-from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
+from clients.viewer import assembly_edit_api, routes
 from clients.viewer.edit_api import (
     EditHandler,
-    EditOutcome,
     RollbackHandler,
-    read_approval_revision,
-    read_edit_instruction,
-    read_history_payload,
-    read_rejection_revision,
-    read_rollback_revision,
-    run_approval,
-    run_edit,
-    run_rejection,
-    run_rollback,
     service_method,
 )
-from clients.viewer.generate_api import (
-    ApiError,
-    GenerateHandler,
-    read_requirement,
-    run_generation,
-)
+from clients.viewer.generate_api import ApiError, GenerateHandler
 from clients.viewer.pending_files import resolve_pending_artifact
+from clients.viewer.routes import ASSET_MISSING
 from clients.viewer.workspace import (
     DECLARED_ARTIFACT_KINDS,
     ArtifactMissingError,
@@ -66,18 +51,6 @@ MIME_TYPES = {
 }
 
 ENCODED_TRAVERSAL = ("%2e", "%2f", "%5c")
-FILE_PREFIX = "/api/files/"
-PENDING_FILES_PREFIX = "/api/pending/files/"
-GENERATE_PATH = "/api/generate"
-HISTORY_PATH = "/api/history"
-EDIT_PATH = "/api/edit"
-ROLLBACK_PATH = "/api/rollback"
-APPROVE_PATH = "/api/approve"
-REJECT_PATH = "/api/reject"
-ASSEMBLY_HISTORY_PATH = "/api/assembly/history"
-ASSEMBLY_EDIT_PATH = "/api/assembly/edit"
-ASSEMBLY_ROLLBACK_PATH = "/api/assembly/rollback"
-ASSET_MISSING = "the requested asset is not available"
 
 
 def resolve_port(env: Mapping[str, str] | None = None) -> int:
@@ -99,44 +72,6 @@ def resolve_port(env: Mapping[str, str] | None = None) -> int:
         raise ValueError(
             f"{PORT_ENV} must be between 0 and {MAX_PORT}, got {port}")
     return port
-
-
-def engineering_facts(workspace: LoadedWorkspace) -> dict | None:
-    """Return the engineering facts of the exported STEP of a workspace.
-
-    The facts are measured from the STEP file of the active revision. The
-    result is None when the workspace declares no STEP file or when the file
-    cannot be read: the measurement is advisory and never fails the manifest.
-    The measuring library is imported here, so a viewer that never asks for
-    the manifest never loads it.
-    """
-    from aturb.verify.engineering import analyze_step
-    from aturb.verify.step import StepLoadError
-
-    try:
-        step = resolve_artifact(workspace, "step_file")
-    except WorkspaceError:
-        return None
-    try:
-        return analyze_step(step).to_dict()
-    except (StepLoadError, OSError, ValueError):
-        return None
-    except Exception:
-        # A measurement is advisory: it never stops the manifest.
-        return None
-
-
-def assembly_facts(workspace: LoadedWorkspace) -> dict | None:
-    """Return the assembly payload of the workspace, or None.
-
-    The payload is read from the result file of the assembly. A workspace that
-    is not an assembly workspace has no payload, and a result file that cannot
-    be read never stops the manifest.
-    """
-    try:
-        return assembly_payload(workspace.root)
-    except (AssemblyWorkspaceError, OSError, ValueError):
-        return None
 
 
 class ViewerHandler(BaseHTTPRequestHandler):
@@ -170,29 +105,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"error": ASSET_MISSING})
                 return
             path = unquote(raw_path)
-            if path == "/":
-                self._serve_asset("index.html")
-            elif path == "/api/manifest":
-                payload = dict(self.viewer.workspace.manifest)
-                payload["engineering"] = engineering_facts(
-                    self.viewer.workspace)
-                payload["assembly"] = assembly_facts(self.viewer.workspace)
-                self._send_json(200, payload)
-            elif path == HISTORY_PATH:
-                self._send_json(200, read_history_payload(
-                    self.viewer.workspace))
-            elif path == ASSEMBLY_HISTORY_PATH:
-                self._send_json(200, assembly_edit_api.read_assembly_history_payload(
-                    self.viewer.assembly_edit_service))
-                return
-            elif path == "/api/mesh":
-                self._serve_mesh()
-            elif path.startswith(FILE_PREFIX):
-                self._serve_file(path[len(FILE_PREFIX):])
-            elif path.startswith(PENDING_FILES_PREFIX):
-                self._serve_pending_file(path[len(PENDING_FILES_PREFIX):])
-            else:
-                self._serve_asset(path[1:])
+            routes.dispatch_get(self, path)
         except ApiError as exc:
             self._send_json(exc.status, {"error": exc.message})
         except Exception:
@@ -212,49 +125,7 @@ class ViewerHandler(BaseHTTPRequestHandler):
         self._responded = False
         try:
             path = urlsplit(self.path).path
-            if path == GENERATE_PATH:
-                requirement = read_requirement(
-                    self.headers, self.rfile, self.viewer.bound_port,
-                    self.viewer.generate_handler)
-                outcome = run_generation(
-                    self.viewer.generate_handler, requirement)
-            elif path == EDIT_PATH:
-                instruction = read_edit_instruction(
-                    self.headers, self.rfile, self.viewer.bound_port,
-                    self.viewer.edit_handler)
-                outcome = run_edit(
-                    self.viewer.edit_handler, self.viewer.workspace, instruction)
-            elif path == ROLLBACK_PATH:
-                outcome = self._revision_outcome(
-                    read_rollback_revision, run_rollback,
-                    self.viewer.rollback_handler)
-            elif path == APPROVE_PATH:
-                outcome = self._revision_outcome(
-                    read_approval_revision, run_approval,
-                    self.viewer.approve_handler)
-            elif path == REJECT_PATH:
-                outcome = self._revision_outcome(
-                    read_rejection_revision, run_rejection,
-                    self.viewer.reject_handler)
-            elif path == ASSEMBLY_EDIT_PATH:
-                service = cast("assembly_edit_api.AssemblyEditService",
-                               self.viewer.assembly_edit_service)
-                instruction = assembly_edit_api.read_assembly_instruction(
-                    self.headers, self.rfile, self.viewer.bound_port, service)
-                self._send_json(200, service.edit(instruction))
-                return
-            elif path == ASSEMBLY_ROLLBACK_PATH:
-                service = cast("assembly_edit_api.AssemblyEditService",
-                               self.viewer.assembly_edit_service)
-                revision_id = assembly_edit_api.read_assembly_revision(
-                    self.headers, self.rfile, self.viewer.bound_port, service)
-                self._send_json(200, service.rollback(revision_id))
-                return
-            else:
-                raise ApiError(404, "unknown endpoint")
-            if outcome.workspace is not None:
-                self.viewer.set_workspace(outcome.workspace)
-            self._send_json(outcome.status, outcome.payload)
+            routes.dispatch_post(self, path)
         except ApiError as exc:
             self.close_connection = True
             self._send_json(exc.status, {"error": exc.message})
@@ -262,14 +133,6 @@ class ViewerHandler(BaseHTTPRequestHandler):
             if not self._responded:
                 self._send_json(
                     500, {"error": "the request could not be answered"})
-
-    def _revision_outcome(self, reader: Callable[..., str],
-                          runner: Callable[..., EditOutcome],
-                          handler: object | None) -> EditOutcome:
-        """Read one revision id and run the service that acts on it."""
-        revision_id = reader(self.headers, self.rfile,
-                             self.viewer.bound_port, handler)
-        return runner(handler, self.viewer.workspace, revision_id)
 
     def _serve_asset(self, name: str) -> None:
         """Serve one bundled browser asset by name."""
