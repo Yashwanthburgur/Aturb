@@ -20,6 +20,9 @@ out/
 evals/tmp/
 evals/results/
 
+# Confidential customer material — never committed
+evals/private/
+
 # OS clutter
 Thumbs.db
 .DS_Store
