@@ -87,12 +87,24 @@ class AturbClient:
         """Download one declared artifact of the pending revision."""
         return self._download(kind, dest, "/api/pending/files/")
 
-    def _download(self, kind: str, dest: Path, prefix: str) -> Path:
+    def download_render(self, view: str, dest: Path,
+                        pending: bool = False) -> Path:
+        """Download one declared render view to ``dest`` and return the path.
+
+        The active workspace is asked by default; the pending revision is
+        asked when ``pending`` is true. The view is a name the server
+        declared, never a path.
+        """
+        prefix = "/api/pending/renders/" if pending else "/api/renders/"
+        return self._download(view, dest, prefix, "render view")
+
+    def _download(self, kind: str, dest: Path, prefix: str,
+                  label: str = "artifact kind") -> Path:
         if not isinstance(kind, str) or not kind.strip():
-            raise ValueError("the artifact kind is empty")
+            raise ValueError(f"the {label} is empty")
         if "/" in kind or ".." in kind:
             raise ValueError(
-                f"the artifact kind is not a safe token: {kind!r}")
+                f"the {label} is not a safe token: {kind!r}")
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         _, body = self._request("GET", f"{prefix}{kind}")

@@ -129,6 +129,31 @@ def test_panel_client_against_real_server(tmp_path, monkeypatch):
         assert history["active_revision"] == "r0001"
 
 
+def test_panel_client_downloads_the_renders_of_the_real_server(
+        tmp_path, monkeypatch):
+    """The panel client downloads the active and the pending sheet render."""
+    monkeypatch.setenv("ATURB_AGENT_API_KEY", "TEST_CONTRACT_SECRET")
+    workspace = _workspace(tmp_path)
+    service = _service(_FakeClient([GOOD, GOOD]))
+    with _serving(workspace, service) as server:
+        port = server.server_address[1]
+        api = AturbClient(port)
+        manifest = api.get_manifest()
+        assert "sheet" in manifest["renders"]
+        dest = tmp_path / "sheet.png"
+        api.download_render("sheet", dest)
+        assert dest.is_file() and dest.stat().st_size > 0
+        result = api.edit("make it bigger")
+        assert result["status"] == "pending"
+        assert "sheet" in result["pending_renders"]
+        pending_dest = tmp_path / "pending_sheet.png"
+        api.download_render("sheet", pending_dest, pending=True)
+        assert pending_dest.is_file() and pending_dest.stat().st_size > 0
+        with pytest.raises(AturbApiError) as exc:
+            api.download_render("nope", tmp_path / "nope.png")
+        assert exc.value.status == 404
+
+
 @pytest.mark.freecad
 def test_panel_client_against_real_freecad_workspace(tmp_path):
     if not LOCAL_CONFIG.is_file():

@@ -24,6 +24,13 @@ class _Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _send_png(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         self.server.last_request = (
             "GET", self.path, None, self.headers.get("Host"))
@@ -51,6 +58,18 @@ class _Handler(BaseHTTPRequestHandler):
                 self.wfile.write(body)
             else:
                 self._send_json(404, {"error": "no pending revision"})
+        elif self.path.startswith("/api/pending/renders/"):
+            view = self.path[len("/api/pending/renders/"):]
+            if view == "sheet":
+                self._send_png(b"png-pending-sheet")
+            else:
+                self._send_json(404, {"error": "unknown render view"})
+        elif self.path.startswith("/api/renders/"):
+            view = self.path[len("/api/renders/"):]
+            if view == "sheet":
+                self._send_png(b"png-active-sheet")
+            else:
+                self._send_json(404, {"error": "unknown render view"})
         else:
             self._send_json(404, {"error": "not found"})
 
@@ -160,3 +179,36 @@ def test_download_pending_round_trip_and_404(server, tmp_path):
     with pytest.raises(AturbApiError) as exc:
         client.download_pending("step_file", tmp_path / "cand.step")
     assert exc.value.status == 404
+
+
+def test_download_render_round_trip(server, tmp_path):
+    port = server.server_address[1]
+    client = AturbClient(port)
+    dest = tmp_path / "sheet.png"
+    client.download_render("sheet", dest)
+    assert dest.read_bytes() == b"png-active-sheet"
+    assert server.last_request[1] == "/api/renders/sheet"
+    pending_dest = tmp_path / "pending_sheet.png"
+    client.download_render("sheet", pending_dest, pending=True)
+    assert pending_dest.read_bytes() == b"png-pending-sheet"
+    assert server.last_request[1] == "/api/pending/renders/sheet"
+
+
+def test_download_render_404(server, tmp_path):
+    port = server.server_address[1]
+    client = AturbClient(port)
+    with pytest.raises(AturbApiError) as exc:
+        client.download_render("iso", tmp_path / "iso.png")
+    assert exc.value.status == 404
+    with pytest.raises(AturbApiError) as exc:
+        client.download_render("iso", tmp_path / "iso.png", pending=True)
+    assert exc.value.status == 404
+
+
+def test_download_render_refuses_a_path(server, tmp_path):
+    port = server.server_address[1]
+    client = AturbClient(port)
+    with pytest.raises(ValueError):
+        client.download_render("../secret", tmp_path / "secret.png")
+    with pytest.raises(ValueError):
+        client.download_render("renders/sheet.png", tmp_path / "sheet.png")
