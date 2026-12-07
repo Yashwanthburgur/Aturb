@@ -65,6 +65,18 @@ def build_workspace_context(manifest: dict, history: dict) -> WorkspaceContext:
     )
 
 
+def has_pending_sheet(payload: dict | None) -> bool:
+    """True when the payload reports a pending ``sheet`` render.
+
+    Reads the ``pending_renders`` list that the viewer exposes in
+    ``/api/history`` and in the pending ``/api/edit`` response. A missing or
+    malformed field means no sheet: the availability is never guessed.
+    """
+    renders = payload.get("pending_renders") if isinstance(
+        payload, dict) else None
+    return isinstance(renders, list) and "sheet" in renders
+
+
 def _triples(value) -> list[tuple[str, str, str]]:
     rows: list[tuple[str, str, str]] = []
     if not isinstance(value, (list, tuple)):

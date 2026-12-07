@@ -98,3 +98,14 @@ Verified in task: T18.01
 | `FreeCADGui.getMainWindow().addDockWidget(...)` | Add a dock widget to the main window | Present; `MainWindow` is `PySide2.QtWidgets.QMainWindow`.                                                |
 | `App.getUserAppDataDir()`                       | The user data directory              | Returns `%APPDATA%\FreeCAD\` on Windows.                                                                 |
 | `App.getUserMacroDir(True)`                     | The user macro directory             | Returns `%APPDATA%\FreeCAD\Macro\` on Windows.                                                           |
+
+## Qt thumbnail calls
+
+Verified in task: T20.18
+
+| Call                                                                             | What it does                             | Verified                                                                                                                                                                                                                       |
+| -------------------------------------------------------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `QtGui.QPixmap(path)`                                                            | Load an image file into a pixmap         | **Works.** On FreeCAD 1.0.1, Qt 5.15.15 (`PySide2`): a 64x48 PNG loaded with `isNull()` = `False`, `width()` = 64, `height()` = 48. A path that names no file gives `isNull()` = `True`. |
+| `pixmap.scaled(w, h, QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)` | Scale an image and keep its aspect ratio | **Works.** The 64x48 image scaled to a 280x280 box gave 280x210, so the aspect ratio was kept. The two enums are the flat Qt 5.15.15 ones, not the Qt 6 nested ones.       |
+| `QtWidgets.QLabel()` and `label.setPixmap(pixmap)`                                | Show a scaled image in a label           | **Works.** The label held the scaled pixmap: `label.pixmap().isNull()` was `False`.                                                                                                                                            |
+| `label.setAlignment(QtCore.Qt.AlignCenter)`                                       | Centre the image in its label            | **Works.** The flat `QtCore.Qt.AlignCenter` was accepted and the label reported its size as 640x480.                                                                                                                          |

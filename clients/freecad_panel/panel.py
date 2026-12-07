@@ -26,6 +26,7 @@ from clients.freecad_panel.view_models import (
     build_pending_resume_model,
     build_workspace_context,
     format_receipt,
+    has_pending_sheet,
 )
 from clients.freecad_panel.worker import CallWorker
 
@@ -191,6 +192,23 @@ class AturbPanel(QtWidgets.QDockWidget):
             worker.deleteLater()
         self._set_busy(False)
 
+    def _download_sheet(self, client, revision_id, payload):
+        """Download the sheet render of the pending revision, or nothing.
+
+        The call runs inside the worker closure, never on the GUI thread. A
+        render that is missing or that fails is not an error: the card is
+        shown without a thumbnail and the approval is never blocked.
+        """
+        if not has_pending_sheet(payload):
+            return None
+        try:
+            dest = self._doc_sync.next_render_cache_path(
+                "candidate_sheet", revision_id)
+            client.download_render("sheet", dest, pending=True)
+        except Exception:
+            return None
+        return dest
+
     def _on_connect(self):
         port = self._port_spin.value()
         self._set_badge("working")
@@ -206,12 +224,15 @@ class AturbPanel(QtWidgets.QDockWidget):
                     "active", active_id or "active")
                 client.download("native_file", active_path)
             pending = history.get("pending_revision")
+            sheet_path = None
             if pending:
                 candidate_path = self._doc_sync.next_cache_path(
                     "candidate", pending)
                 client.download_pending("native_file", candidate_path)
+                sheet_path = self._download_sheet(client, pending, history)
             return {"manifest": manifest, "history": history, "active_path": active_path,
-                    "candidate_path": candidate_path, "pending_id": pending}
+                    "candidate_path": candidate_path, "pending_id": pending,
+                    "sheet_path": sheet_path}
 
         def on_ok(result):
             self._client = AturbClient(port)
@@ -235,7 +256,8 @@ class AturbPanel(QtWidgets.QDockWidget):
                                     if isinstance(e, dict) and e.get("id") == pending), "")
                 self._remove_card(self._pending_card)
                 self._pending_card = CadDiffCard(
-                    build_pending_resume_model(history))
+                    build_pending_resume_model(history),
+                    render_path=result["sheet_path"])
                 self._add_card(self._pending_card)
                 self._set_pending(pending, instruction)
                 self._set_badge("pending")
@@ -273,6 +295,8 @@ class AturbPanel(QtWidgets.QDockWidget):
                     cand = self._doc_sync.next_cache_path("candidate", rev_id)
                     self._client.download_pending("native_file", cand)
                     result["_candidate_path"] = str(cand)
+                    sheet = self._download_sheet(self._client, rev_id, result)
+                    result["_sheet_path"] = str(sheet) if sheet else None
                 result["_history"] = self._client.get_history()
                 return {"kind": "edit", "result": result}
             result = self._client.generate(text)
@@ -305,7 +329,9 @@ class AturbPanel(QtWidgets.QDockWidget):
             if cand:
                 self._doc_sync.open_candidate(cand)
             self._remove_card(self._pending_card)
-            self._pending_card = CadDiffCard(build_diff_card_model(result))
+            self._pending_card = CadDiffCard(
+                build_diff_card_model(result),
+                render_path=result.get("_sheet_path"))
             self._add_card(self._pending_card)
             self._set_pending(result.get("revision_id"), text)
             self._set_badge("pending")

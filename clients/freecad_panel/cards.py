@@ -6,9 +6,11 @@ panel stylesheet. Body text is selectable; nothing here talks to the network.
 
 from __future__ import annotations
 
-from PySide import QtCore, QtWidgets
+from PySide import QtCore, QtGui, QtWidgets
 
 from clients.freecad_panel.view_models import DiffCardModel
+
+THUMBNAIL_MAX_WIDTH_PX = 280  # starting default
 
 
 class PromptEdit(QtWidgets.QPlainTextEdit):
@@ -150,7 +152,7 @@ class WorkingCard(QtWidgets.QFrame):
 class CadDiffCard(QtWidgets.QFrame):
     """The proposed revision: parameter diffs, measured deltas, warnings, raw report."""
 
-    def __init__(self, model: DiffCardModel, parent=None):
+    def __init__(self, model: DiffCardModel, render_path=None, parent=None):
         super().__init__(parent)
         self.setObjectName("AturbDiffCard")
         self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
@@ -163,6 +165,7 @@ class CadDiffCard(QtWidgets.QFrame):
         header.addWidget(_make_label("Pending review", "AturbDiffPill",
                                      wrap=False, selectable=False))
         layout.addLayout(header)
+        self._add_thumbnail(layout, render_path)
         if model.param_diffs:
             layout.addWidget(_make_label("Parameters", "AturbCardLabel",
                                          wrap=False, selectable=False))
@@ -183,6 +186,27 @@ class CadDiffCard(QtWidgets.QFrame):
             layout.addWidget(self._warning_box(model.warnings))
         if model.report_text:
             self._add_raw_report(layout, model)
+
+    def _add_thumbnail(self, layout, render_path):
+        """Show the render of the proposed revision, when there is one.
+
+        The image is scaled against a fixed width, never against the width of
+        the card: the card has no layout yet while it is built, so its width
+        would collapse the image or blow out the dock.
+        """
+        if not render_path:
+            return
+        pixmap = QtGui.QPixmap(str(render_path))
+        if pixmap.isNull():
+            return
+        scaled = pixmap.scaled(
+            THUMBNAIL_MAX_WIDTH_PX, THUMBNAIL_MAX_WIDTH_PX,
+            QtCore.Qt.KeepAspectRatio, QtCore.Qt.SmoothTransformation)
+        label = QtWidgets.QLabel()
+        label.setObjectName("AturbDiffThumbnail")
+        label.setAlignment(QtCore.Qt.AlignCenter)
+        label.setPixmap(scaled)
+        layout.addWidget(label)
 
     def _warning_box(self, warnings):
         box = _styled_frame("AturbWarningBox")

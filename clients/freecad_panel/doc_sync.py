@@ -94,6 +94,19 @@ class DocumentSync:
         cache.mkdir(parents=True, exist_ok=True)
         return cache / f"{role}_{revision_id}_{self._seq}.FCStd"
 
+    def next_render_cache_path(self, role: str, revision_id: str) -> Path:
+        """Return a fresh cache path for one render download.
+
+        The name ends in ``.png`` and carries the counter of the cache, so
+        Windows never serves a stale image of an earlier download.
+        """
+        self._seq += 1
+        role = _safe_token(role)
+        revision_id = _safe_token(revision_id)
+        cache = self._cache_dir_path()
+        cache.mkdir(parents=True, exist_ok=True)
+        return cache / f"{role}_{revision_id}_{self._seq}.png"
+
     def open_active(self, fcstd_path: Path) -> str:
         """Open the active revision's document, closing the previous one."""
         app = self._app_or_import()

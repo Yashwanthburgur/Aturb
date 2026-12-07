@@ -12,6 +12,7 @@ from clients.freecad_panel.view_models import (
     build_pending_resume_model,
     build_workspace_context,
     format_receipt,
+    has_pending_sheet,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -175,6 +176,20 @@ def test_format_receipt():
     assert format_receipt("", "") == "Done"
 
 
+def test_has_pending_sheet_when_the_payload_declares_it():
+    payload = {"pending_renders": ["front", "iso", "sheet"]}
+    assert has_pending_sheet(payload) is True
+
+
+def test_has_pending_sheet_is_false_for_a_legacy_payload():
+    assert has_pending_sheet({"pending_renders": ["front", "iso"]}) is False
+    assert has_pending_sheet({"pending_renders": []}) is False
+    assert has_pending_sheet({}) is False
+    assert has_pending_sheet({"pending_renders": None}) is False
+    assert has_pending_sheet({"pending_renders": "sheet"}) is False
+    assert has_pending_sheet(None) is False
+
+
 def test_panel_files_parse():
     for py_file in sorted(PANEL_DIR.glob("*.py")):
         ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
@@ -194,6 +209,8 @@ def test_no_qt6_nested_enums():
         "Qt.FocusPolicy.",
         "QFrame.Shape.",
         "QSizePolicy.Policy.",
+        "Qt.AspectRatioMode.",
+        "Qt.TransformationMode.",
     )
     for name in ("cards.py", "ui_builder.py", "panel.py"):
         source = (PANEL_DIR / name).read_text(encoding="utf-8")
