@@ -56,6 +56,8 @@ fixture and against an in-memory box; they are the calls that
 | `Compound([...])` + `export_step(...)`           | Write several solids into one STEP file    | Two 10 mm boxes 30 mm apart -> one STEP file                                                         |
 | `import_step(path)` on a multi-solid STEP        | Read a STEP file holding several solids    | Returns `Compound`; `solids()` = 2, volumes `[1000.0, 1000.0]`, total `1999.9999999999995`, 12 faces |
 | `edge.start_point()`                             | Start point of an edge                     | `Vector: (X=-35, Y=0, Z=2.5)` for the seam edge of the hole face at X = -40                          |
+| `edge.positions(deflection=0.1)`                 | Discretize an edge into 3D sample points   | LINE edges return 2 points; CIRCLE edges return 17 points on the fixture; returns a list of `Vector` |
+| `shape.edges()` + `edge.positions(deflection=…)` | Polyline of every edge for rendering       | 18 edges on the fixture: 14 LINE (2 points each) and 4 CIRCLE (17 points each)                       |
 | `edge.length`                                    | Length of an edge                          | `31.41592653589793` for a hole circle (2*pi*5); `5.0` for the seam line of the hole face             |
 | `face.normal_at(point)`                          | Normal of a face at a point                | `Vector: (X=-1, Y=0, Z=0)` on the hole face at X = -40 — it points towards the axis                  |
 | `face.bounding_box()`                            | Bounding box of one face                   | `min` = `Vector: (X=-45, Y=-5, Z=-2.5)`, `max` = `Vector: (X=-35, Y=5, Z=2.5)` for the hole face     |
