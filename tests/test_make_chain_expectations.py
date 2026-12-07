@@ -213,3 +213,80 @@ def test_the_chain_loads_after_the_generation(tmp_path):
     chain = load_chain_task(folder)
     assert [step.step_id for step in chain.steps] == list(STEP_IDS)
     assert all(step.expected_file.is_file() for step in chain.steps)
+
+
+def _round_trip_folder(tmp_path: Path, expect_like: str,
+                       copy_source: str | None = None) -> Path:
+    """Write a chain whose third step refers to an earlier state.
+
+    The third step has no oracle folder unless ``copy_source`` is given, in
+    which case that source is written as its oracle copy.
+    """
+    folder = tmp_path / CHAIN_ID
+    (folder / "seed").mkdir(parents=True, exist_ok=True)
+    (folder / "seed" / PART_NAME).write_text(SEED_SOURCE, encoding="utf-8")
+    sources = {"step_01": STEP_01_SOURCE, "step_02": STEP_02_SOURCE}
+    for step_id, source in sources.items():
+        step_dir = folder / step_id
+        (step_dir / "oracle").mkdir(parents=True, exist_ok=True)
+        (step_dir / "instruction.md").write_text(
+            "Do the step.\n", encoding="utf-8")
+        (step_dir / "oracle" / PART_NAME).write_text(source, encoding="utf-8")
+    step_dir = folder / "step_03"
+    step_dir.mkdir(parents=True, exist_ok=True)
+    (step_dir / "instruction.md").write_text("Revert.\n", encoding="utf-8")
+    if copy_source is not None:
+        (step_dir / "oracle").mkdir(parents=True, exist_ok=True)
+        (step_dir / "oracle" / PART_NAME).write_text(
+            copy_source, encoding="utf-8")
+    (folder / "chain.toml").write_text(
+        CHAIN_FILE.replace(
+            'steps = ["step_01", "step_02", "step_03"]',
+            'steps = ["step_01", "step_02", '
+            f'{{step = "step_03", expect_like = "{expect_like}"}}]'),
+        encoding="utf-8")
+    return folder
+
+
+def test_an_expect_like_seed_step_inherits_the_seed(tmp_path):
+    """A round trip to the seed needs no oracle of its own."""
+    folder = _round_trip_folder(tmp_path, "seed")
+
+    make_chain_expectations(folder, config_path=_config(tmp_path))
+
+    expected = _expected(folder, "step_03")
+    assert expected["changed_params"] == {"LENGTH": "100", "THICK": "5"}
+    assert expected["unchanged_params"] == ["WIDTH"]
+
+
+def test_an_expect_like_step_inherits_the_referenced_step(tmp_path):
+    """A round trip to an earlier step needs no oracle of its own."""
+    folder = _round_trip_folder(tmp_path, "step_01")
+
+    make_chain_expectations(folder, config_path=_config(tmp_path))
+
+    expected = _expected(folder, "step_03")
+    assert expected["changed_params"] == {"LENGTH": "100"}
+    assert expected["unchanged_params"] == ["THICK", "WIDTH"]
+    assert expected["volume_mm3"] == _expected(folder, "step_01")["volume_mm3"]
+
+
+def test_an_expect_like_step_with_a_matching_copy_passes(tmp_path):
+    """An oracle copy that matches the referenced state is accepted."""
+    folder = _round_trip_folder(tmp_path, "step_01", STEP_01_SOURCE)
+
+    make_chain_expectations(folder, config_path=_config(tmp_path))
+
+    expected = _expected(folder, "step_03")
+    assert expected["changed_params"] == {"LENGTH": "100"}
+
+
+def test_an_expect_like_step_with_a_diverging_copy_is_refused(tmp_path):
+    """An oracle copy that diverges from the referenced state is refused."""
+    folder = _round_trip_folder(tmp_path, "step_01", STEP_03_SOURCE)
+
+    with pytest.raises(ValueError) as excinfo:
+        make_chain_expectations(folder, config_path=_config(tmp_path))
+
+    assert "step_03" in str(excinfo.value)
+    assert not (folder / "step_03" / "expected_edit.toml").exists()

@@ -219,3 +219,78 @@ def test_the_module_is_lazy():
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "lazy check forbidden: []" in result.stdout
+
+
+def _with_steps(steps_literal: str) -> str:
+    """Return the chain file text with the steps list replaced."""
+    return _with("steps", steps_literal)
+
+
+def test_an_expect_like_seed_reference_loads(tmp_path):
+    """A step that refers to the seed is a valid round trip."""
+    folder = _chain_folder(
+        tmp_path, _with_steps('["step_01", {step = "step_02", expect_like = "seed"}]'))
+
+    chain = load_chain_task(folder)
+
+    assert chain.steps[0].expect_like == ""
+    assert chain.steps[1].expect_like == "seed"
+
+
+def test_an_expect_like_earlier_step_reference_loads(tmp_path):
+    """A step that refers to a strictly earlier step is a valid round trip."""
+    folder = _chain_folder(
+        tmp_path,
+        _with_steps('["step_01", {step = "step_02", expect_like = "step_01"}]'))
+
+    chain = load_chain_task(folder)
+
+    assert chain.steps[1].expect_like == "step_01"
+
+
+def test_an_expect_like_forward_reference_is_refused(tmp_path):
+    """A step that refers to a later step is refused."""
+    folder = _chain_folder(
+        tmp_path,
+        _with_steps('[{step = "step_01", expect_like = "step_02"}, "step_02"]'))
+
+    with pytest.raises(ChainTaskError) as excinfo:
+        load_chain_task(folder)
+
+    assert "expect_like" in str(excinfo.value)
+
+
+def test_an_expect_like_self_reference_is_refused(tmp_path):
+    """A step that refers to itself is refused."""
+    folder = _chain_folder(
+        tmp_path,
+        _with_steps('[{step = "step_01", expect_like = "step_01"}, "step_02"]'))
+
+    with pytest.raises(ChainTaskError) as excinfo:
+        load_chain_task(folder)
+
+    assert "itself" in str(excinfo.value)
+
+
+def test_an_expect_like_unknown_reference_is_refused(tmp_path):
+    """A step that refers to a state the chain does not hold is refused."""
+    folder = _chain_folder(
+        tmp_path,
+        _with_steps('["step_01", {step = "step_02", expect_like = "step_09"}]'))
+
+    with pytest.raises(ChainTaskError) as excinfo:
+        load_chain_task(folder)
+
+    assert "expect_like" in str(excinfo.value)
+
+
+def test_an_expect_like_table_with_an_unknown_key_is_refused(tmp_path):
+    """A step table with a key the schema does not know is refused."""
+    folder = _chain_folder(
+        tmp_path,
+        _with_steps('[{step = "step_01", other = "x"}, "step_02"]'))
+
+    with pytest.raises(ChainTaskError) as excinfo:
+        load_chain_task(folder)
+
+    assert "other" in str(excinfo.value)

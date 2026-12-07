@@ -31,12 +31,19 @@ class ChainTaskError(ValueError):
 
 @dataclass(frozen=True)
 class ChainStep:
-    """One step of a chain; ``expected_file`` need not exist before generation."""
+    """One step of a chain; ``expected_file`` need not exist before generation.
+
+    ``expect_like`` is empty for an ordinary step. When it names ``seed`` or a
+    strictly earlier step of the same chain, the step is a round trip: its
+    expectations are the geometric facts of that earlier state, so the step
+    passes only when the part returns to it.
+    """
 
     step_id: str
     step_dir: Path
     instruction_file: Path
     expected_file: Path
+    expect_like: str = ""
 
 
 @dataclass(frozen=True)
@@ -121,7 +128,7 @@ def _steps(chain_dir: Path, raw_steps: object) -> tuple[ChainStep, ...]:
     steps: list[ChainStep] = []
     seen: set[str] = set()
     for entry in raw_steps:
-        name = _text(entry, "steps")
+        name, expect_like = _step_entry(entry)
         if name in seen:
             raise ChainTaskError(
                 f"the chain task file key 'steps' holds the step {name!r} twice")
@@ -136,8 +143,57 @@ def _steps(chain_dir: Path, raw_steps: object) -> tuple[ChainStep, ...]:
             step_dir=step_dir,
             instruction_file=instruction.resolve(),
             expected_file=(step_dir / EXPECTED_EDIT_FILE_NAME).resolve(),
+            expect_like=expect_like,
         ))
+    _validate_expect_like(steps)
     return tuple(steps)
+
+
+def _step_entry(entry: object) -> tuple[str, str]:
+    """Return the folder name and the expect_like reference of one step entry.
+
+    An entry is either the folder name itself or a table with a ``step`` key
+    and an optional ``expect_like`` key.
+    """
+    if isinstance(entry, str):
+        return _text(entry, "steps"), ""
+    if not isinstance(entry, dict):
+        raise ChainTaskError(
+            "the chain task file key 'steps' must hold step folder names or "
+            "tables with a 'step' key")
+    unknown = sorted(set(entry) - {"step", "expect_like"})
+    if unknown:
+        raise ChainTaskError(
+            f"a step of the chain task file has unknown key(s): {', '.join(unknown)}")
+    if "step" not in entry:
+        raise ChainTaskError(
+            "a step of the chain task file is missing the key 'step'")
+    name = _text(entry["step"], "step")
+    expect_like = entry.get("expect_like", "")
+    if not isinstance(expect_like, str):
+        raise ChainTaskError(
+            "the chain task file key 'expect_like' must be a string")
+    return name, expect_like.strip()
+
+
+def _validate_expect_like(steps: list[ChainStep]) -> None:
+    """Check that every expect_like reference names an earlier state.
+
+    A reference may name the seed or a strictly earlier step of the chain. An
+    unknown name, a self-reference and a forward reference are all refused.
+    """
+    seen: set[str] = set()
+    for step in steps:
+        ref = step.expect_like
+        if ref:
+            if ref == step.step_id:
+                raise ChainTaskError(
+                    f"the step {step.step_id!r} refers to itself in 'expect_like'")
+            if ref != "seed" and ref not in seen:
+                raise ChainTaskError(
+                    f"the step {step.step_id!r} refers to the unknown or later "
+                    f"state {ref!r} in 'expect_like'")
+        seen.add(step.step_id)
 
 
 def _text(value: object, key: str) -> str:

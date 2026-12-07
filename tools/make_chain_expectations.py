@@ -62,7 +62,7 @@ def make_chain_expectations(
     file behind.
     """
     chain = load_chain_task(Path(chain_dir))
-    oracles = [_oracle_file(chain, step) for step in chain.steps]
+    oracles = _oracles(chain)
     cfg = load_config(config_path)
     name = active_pack(cfg)
     packs_root = default_packs_root()
@@ -72,7 +72,8 @@ def make_chain_expectations(
     runner = load_runner(name, cfg, packs_root)
     written: list[Path] = []
     prev_source = chain.seed_part.read_text(encoding="utf-8")
-    for step, oracle_file in zip(chain.steps, oracles, strict=True):
+    for step in chain.steps:
+        oracle_file = oracles[step.step_id]
         with tempfile.TemporaryDirectory() as temp_dir:
             result = seed_workspace(
                 oracle_file, Path(temp_dir), chain.part_id, runner,
@@ -95,6 +96,35 @@ def make_chain_expectations(
         written.append(step.expected_file)
         prev_source = oracle_source
     return written
+
+
+def _oracles(chain: ChainTask) -> dict[str, Path]:
+    """Return the oracle part file of every step, keyed by step ID.
+
+    The seed part is the oracle of the state named ``seed``. A step that sets
+    ``expect_like`` inherits the oracle of the state it names, so a round trip
+    never needs a hand-built diverging oracle. A copy of that oracle in the
+    step's own ``oracle/`` folder must match it exactly.
+    """
+    oracles: dict[str, Path] = {"seed": chain.seed_part}
+    for step in chain.steps:
+        oracles[step.step_id] = _step_oracle(chain, step, oracles)
+    return oracles
+
+
+def _step_oracle(chain: ChainTask, step: ChainStep,
+                 oracles: dict[str, Path]) -> Path:
+    """Return the oracle of one step, resolving an expect_like reference."""
+    if not step.expect_like:
+        return _oracle_file(chain, step)
+    referenced = oracles[step.expect_like]
+    if (step.step_dir / ORACLE_DIR_NAME).is_dir():
+        own = _oracle_file(chain, step)
+        if own.read_bytes() != referenced.read_bytes():
+            raise ValueError(
+                f"the oracle of the step {step.step_id!r} does not match the "
+                f"state {step.expect_like!r} it refers to")
+    return referenced
 
 
 def _oracle_file(chain: ChainTask, step: ChainStep) -> Path:
