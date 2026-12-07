@@ -16,7 +16,12 @@ import shutil
 from pathlib import Path
 
 from aturb.agent.conventions import check_conventions
-from aturb.agent.generate import OUTPUTS, PART_ID_RE, GenerateResult
+from aturb.agent.generate import (
+    OUTPUTS,
+    PART_ID_RE,
+    GenerateResult,
+    render_workspace_views,
+)
 from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.revisions import (
     MANIFEST_FILE_NAME,
@@ -44,6 +49,7 @@ def seed_workspace(
     runner: Runner,
     pack: PackManifest,
     timeout_s: int,
+    settings: dict | None = None,
 ) -> GenerateResult:
     """Seed a workspace from one part file and return what it produced.
 
@@ -71,7 +77,8 @@ def seed_workspace(
         raise ValueError(
             f"the workspace {workspace} could not be prepared: {exc}") from exc
     result = _build_and_measure(
-        workspace, project, part_path, text, part_id, runner, pack, timeout_s)
+        workspace, project, part_path, text, part_id, runner, pack, timeout_s,
+        settings)
     write_generate_manifest(result)
     if result.status == "ok":
         manifest = read_manifest(workspace / MANIFEST_FILE_NAME)
@@ -105,7 +112,8 @@ def _read_source(part_file: Path) -> str:
 
 def _build_and_measure(workspace: Path, project: Path, part_path: Path,
                        text: str, part_id: str, runner: Runner,
-                       pack: PackManifest, timeout_s: int) -> GenerateResult:
+                       pack: PackManifest, timeout_s: int,
+                       settings: dict | None = None) -> GenerateResult:
     """Build the candidate of the workspace and measure the exported STEP."""
     out_part = project / OUT_DIR_NAME / part_id
     try:
@@ -155,13 +163,16 @@ def _build_and_measure(workspace: Path, project: Path, part_path: Path,
     geometry = summarize_geometry(model)
     conventions = tuple(check_conventions(part_id, pack.part_extension, text))
     if geometry.is_valid and geometry.is_single_solid:
+        renders, render_warnings = render_workspace_views(
+            workspace, step_path, settings or {})
         return GenerateResult(
             status="ok", part_id=part_id, workspace=workspace,
             part_path=part_path, step_path=step_path, native_path=native_path,
             build_status=build.status, geometry=geometry,
             conventions=conventions, attempts=0, input_tokens=0,
             output_tokens=0, cost_usd=0.0, prompt_version="",
-            stop_reason="seeded")
+            stop_reason="seeded", renders=renders,
+            render_warnings=render_warnings)
     return GenerateResult(
         status="error", part_id=part_id, workspace=workspace,
         part_path=part_path, step_path=step_path, native_path=native_path,

@@ -83,6 +83,12 @@ def write_generate_manifest(result: GenerateResult) -> Path:
             f"hole_count = {len(geometry.holes)}",
             f"holes = {_holes(geometry.holes)}",
         ])
+    if result.render_warnings:
+        lines.append(f"render_warnings = {_strings(result.render_warnings)}")
+    if result.renders:
+        lines.append("[renders]")
+        for name, rel in result.renders.items():
+            lines.append(f"{name} = {toml_string(rel)}")
     path = workspace / "result.toml"
     atomic_write_text(path, "\n".join(lines) + "\n")
     return path

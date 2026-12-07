@@ -29,6 +29,8 @@ DEFAULTS = {
     "output_price_per_mtok": 0.0,
     "timeout_s": 120,
     "reasoning_effort": "",
+    "image_token_estimate": 1500,
+    "render_views": True,
 }
 
 OVERRIDES = {
@@ -47,6 +49,8 @@ OVERRIDES = {
     "output_price_per_mtok": 0.60,
     "timeout_s": 45,
     "reasoning_effort": "high",
+    "image_token_estimate": 2500,
+    "render_views": False,
 }
 
 KEY = "secret-key-must-not-be-logged"

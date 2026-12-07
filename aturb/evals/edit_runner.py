@@ -89,7 +89,8 @@ def run_edit_task(
     workspace = task_out / WORKSPACE_DIR_NAME
     result_file = task_out / RESULT_FILE_NAME
     _fresh(workspace)
-    seed_source, error = _seed(task, workspace, runner, pack, timeout_s)
+    seed_source, error = _seed(task, workspace, runner, pack, timeout_s,
+                               settings)
     if error:
         return _record(task, result_file, workspace, error=error,
                        stop_reason=SEED_FAILED)
@@ -174,13 +175,14 @@ def _seed(
     runner: Runner,
     pack: PackManifest,
     timeout_s: int,
+    settings: dict | None = None,
 ) -> tuple[str, str]:
     """Seed the workspace of the task and return the source and the error."""
     from aturb.agent.seed import seed_workspace
 
     try:
         seed = seed_workspace(task.seed_part, workspace, task.part_id,
-                              runner, pack, timeout_s)
+                              runner, pack, timeout_s, settings=settings)
     except (OSError, ValueError) as exc:
         return "", f"the workspace could not be seeded: {exc}"
     if seed.status != "ok":

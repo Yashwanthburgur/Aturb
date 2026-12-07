@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import shutil
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from aturb.agent.config import DEFAULTS
@@ -53,6 +53,8 @@ class GenerateResult:
     prompt_version: str = ""
     stop_reason: str = ""
     error: str = ""
+    renders: dict[str, str] = field(default_factory=dict)
+    render_warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -225,6 +227,10 @@ def _generate(requirement, workspace, client, runner, settings, pack,
             build_status=build_status, failure_kind=kind, geometry=geometry,
             conventions=conventions)
         if geometry is not None and geometry.is_valid and geometry.is_single_solid:
+            renders, render_warnings = render_workspace_views(
+                workspace, step_path, settings)
+            result = replace(result, renders=renders,
+                             render_warnings=render_warnings)
             return finish("ok", "built")
         if attempt >= bounds.max_attempts:
             return finish("error", "max_attempts", build_fb.error_text)
@@ -235,6 +241,50 @@ def _generate(requirement, workspace, client, runner, settings, pack,
             geometry=geometry, previous_code=outcome.candidate_text,
             step_path=candidate)
     return finish("error", "max_attempts", "the generation made no attempt")
+
+
+def render_workspace_views(
+    workspace: Path,
+    step_path: Path | None,
+    settings: dict,
+) -> tuple[dict[str, str], tuple[str, ...]]:
+    """Render the views of a built STEP into ``<workspace>/renders``.
+
+    Returns the mapping of view name to workspace-relative POSIX path and a
+    tuple of warnings. Never raises: a render failure is recorded as a
+    warning and the build stays valid.
+    """
+    if not _render_views_enabled(settings):
+        return {}, ()
+    if step_path is None:
+        return {}, ("renders skipped: the build produced no STEP file",)
+    try:
+        from aturb.verify.render import contact_sheet, render_views
+        out_dir = workspace / "renders"
+        paths = render_views(step_path, out_dir)
+        sheet = contact_sheet(paths, out_dir / "sheet.png")
+        renders = {name: _relative_posix(workspace, path)
+                   for name, path in paths.items()}
+        renders["sheet"] = _relative_posix(workspace, sheet)
+        return renders, ()
+    except Exception as exc:
+        return {}, (f"renders failed: {sanitize_text(str(exc))}",)
+
+
+def _render_views_enabled(settings: dict) -> bool:
+    value = settings.get("render_views", True)
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
+def _relative_posix(workspace: Path, path: Path) -> str:
+    try:
+        return path.resolve().relative_to(workspace.resolve()).as_posix()
+    except ValueError:
+        return path.as_posix()
 
 
 def _input_error(workspace: Path, part_id, error: str) -> GenerateResult:

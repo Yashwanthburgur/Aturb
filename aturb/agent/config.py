@@ -47,6 +47,7 @@ DEFAULTS: dict[str, object] = {
     "timeout_s": 120,  # starting default
     "reasoning_effort": "",  # starting default
     "image_token_estimate": 1500,  # starting default
+    "render_views": True,  # starting default
 }
 
 LOOP_LIMITS = (

@@ -22,6 +22,7 @@ HISTORY_FILE_NAME = "history.toml"
 REVISIONS_DIR_NAME = "revisions"
 MANIFEST_FILE_NAME = "result.toml"
 PROJECT_DIR_NAME = "project"
+RENDERS_DIR_NAME = "renders"
 INITIAL_REVISION_ID = "r0001"  # starting default
 REVISION_ID_WIDTH = 4  # starting default
 REVISION_ID_RE = re.compile(r"^r[0-9]{4,}$")
@@ -361,6 +362,9 @@ def _snapshot(workspace: Path, revision_dir: Path) -> None:
     project = workspace / PROJECT_DIR_NAME
     if project.is_dir():
         shutil.copytree(project, revision_dir / PROJECT_DIR_NAME)
+    renders = workspace / RENDERS_DIR_NAME
+    if renders.is_dir():
+        shutil.copytree(renders, revision_dir / RENDERS_DIR_NAME)
 
 
 def _atomic_write(path: Path, text: str) -> None:

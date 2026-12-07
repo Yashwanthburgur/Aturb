@@ -33,6 +33,9 @@ timeout_s = 120                         # starting default
 # "high" or "none". Leave it empty and the request carries no reasoning
 # effort at all, which is exactly the request that was sent before.
 reasoning_effort = ""                   # starting default
+# Render the built part to <workspace>/renders/ after a verified build and
+# record the views in the manifest. Set to false to skip rendering.
+render_views = true                     # starting default
 # Optional. The vision role is used for image inputs. Every key it names
 # overrides the matching [agent] key; every key it omits falls back to
 # [agent]. Delete the section to use [agent] for everything.

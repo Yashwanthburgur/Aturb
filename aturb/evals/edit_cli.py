@@ -74,6 +74,7 @@ def run_eval_edits_command(args, cfg, model_client_factory) -> int:
         return 2
     try:
         settings = agent_settings(cfg)
+        settings["render_views"] = False
         name = active_pack(cfg)
         packs_root = default_packs_root()
         manifests = discover(packs_root)

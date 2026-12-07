@@ -115,7 +115,7 @@ def run_chain_task(
         load_expected_edit(step.expected_file)
     try:
         seed = seed_workspace(chain.seed_part, workspace_dir, chain.part_id,
-                              runner, pack, timeout_s)
+                              runner, pack, timeout_s, settings=settings)
     except (OSError, ValueError) as exc:
         return _record(chain, result_file, workspace_dir, steps=(),
                        status="error", stop_reason=SEED_FAILED,
