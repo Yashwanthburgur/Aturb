@@ -25,12 +25,14 @@ from aturb.agent.change_report import format_change_report, read_change_report
 from aturb.agent.config import agent_settings, read_api_key
 from aturb.agent.model import HttpModelClient
 from aturb.agent.revisions import (
+    MANIFEST_FILE_NAME,
     RevisionError,
     WorkspaceHistory,
     approve_revision,
     is_verified_manifest,
     load_history,
     pending_revision,
+    read_manifest,
     reject_revision,
     rollback_revision,
 )
@@ -49,6 +51,7 @@ from clients.viewer.http_utils import (
     read_json_object,
     sanitize_message,
 )
+from clients.viewer.pending_files import render_names
 from clients.viewer.workspace import LoadedWorkspace, load_workspace
 
 HISTORY_FILE_NAME = "history.toml"
@@ -165,7 +168,7 @@ def read_history_payload(workspace: LoadedWorkspace) -> dict:
             return {"has_history": True, "active_revision": None,
                     "editable": False, "revisions": [],
                     "pending_revision": None, "pending_change_report": None,
-                    "pending_report_text": ""}
+                    "pending_report_text": "", "pending_renders": []}
         return {"has_history": True, "active_revision": history.active_revision,
                 "editable": True,
                 "revisions": [_revision(e) for e in history.revisions],
@@ -289,6 +292,8 @@ class EditService:
                    "question": result.question,
                    "change_report": report.to_dict() if report is not None else None,
                    "report_text": format_change_report(report) if report is not None else ""}
+        if result.status == "pending":
+            payload["pending_renders"] = _pending_render_names(base_root)
         if result.status == "question":
             return None, payload
         try:
@@ -392,31 +397,60 @@ def _run(handler: EditHandler | RollbackHandler | None, workspace: LoadedWorkspa
 
 
 def _pending_fields(root: Path, history: WorkspaceHistory) -> dict:
-    """Return the pending revision and its change report of a history.
+    """Return the pending revision, its change report and its renders.
 
     A history that holds more than one pending revision is inconsistent and a
     report that cannot be read is advisory: neither stops the history, and
-    neither names a path of the host.
+    neither names a path of the host. The render names come from the manifest
+    of the pending revision, so a client learns which views it may ask for.
     """
     empty = {"pending_revision": None, "pending_change_report": None,
-             "pending_report_text": ""}
+             "pending_report_text": "", "pending_renders": []}
     try:
         pending = pending_revision(history)
     except RevisionError:
         return empty
     if pending is None:
         return empty
+    renders = _render_names_of_revision(root, pending)
     try:
         report = read_change_report(resolve_inside(root, pending.rel_dir))
     except (RevisionError, PathEscapeError, OSError):
         return {"pending_revision": pending.id, "pending_change_report": None,
-                "pending_report_text": ""}
+                "pending_report_text": "", "pending_renders": renders}
     if report is None:
         return {"pending_revision": pending.id, "pending_change_report": None,
-                "pending_report_text": ""}
+                "pending_report_text": "", "pending_renders": renders}
     return {"pending_revision": pending.id,
             "pending_change_report": report.to_dict(),
-            "pending_report_text": format_change_report(report)}
+            "pending_report_text": format_change_report(report),
+            "pending_renders": renders}
+
+
+def _pending_render_names(root: Path) -> list[str]:
+    """Return the render view names of the pending revision of a workspace.
+
+    A workspace without a pending revision, or with a manifest that cannot be
+    read, yields an empty list: the availability of a render is never guessed.
+    """
+    try:
+        history = load_history(root)
+        pending = pending_revision(history)
+    except RevisionError:
+        return []
+    if pending is None:
+        return []
+    return _render_names_of_revision(root, pending)
+
+
+def _render_names_of_revision(root: Path, pending) -> list[str]:
+    """Return the render view names of the manifest of one revision."""
+    try:
+        rev_dir = resolve_inside(root, pending.rel_dir)
+        manifest = read_manifest(rev_dir / MANIFEST_FILE_NAME)
+    except (RevisionError, PathEscapeError, OSError, ValueError):
+        return []
+    return render_names(manifest)
 
 
 def _has_pending(base_root: Path) -> bool:

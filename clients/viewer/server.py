@@ -25,7 +25,11 @@ from clients.viewer.edit_api import (
     service_method,
 )
 from clients.viewer.generate_api import ApiError, GenerateHandler
-from clients.viewer.pending_files import resolve_pending_artifact
+from clients.viewer.pending_files import (
+    resolve_pending_artifact,
+    resolve_pending_render,
+    resolve_render,
+)
 from clients.viewer.routes import ASSET_MISSING
 from clients.viewer.workspace import (
     DECLARED_ARTIFACT_KINDS,
@@ -237,6 +241,33 @@ class ViewerHandler(BaseHTTPRequestHandler):
             200, body, "application/octet-stream",
             {"Content-Disposition":
              f'attachment; filename="{_download_name(result)}"'})
+
+    def _serve_render(self, view: str) -> None:
+        """Serve one declared render of the active workspace."""
+        status, result = resolve_render(
+            self.viewer.workspace.manifest, self.viewer.workspace.root, view)
+        self._send_render(status, result, view)
+
+    def _serve_pending_render(self, view: str) -> None:
+        """Serve one declared render of the pending revision."""
+        root = Path(
+            self.viewer.workspace.history_root or self.viewer.workspace.root)
+        status, result = resolve_pending_render(root, view)
+        self._send_render(status, result, view)
+
+    def _send_render(self, status: int, result, view: str) -> None:
+        """Answer a render request with the PNG bytes or a JSON error."""
+        if status != 200 or not isinstance(result, Path):
+            message = result if isinstance(
+                result, str) else "render not available"
+            self._send_json(status, {"error": message})
+            return
+        try:
+            body = result.read_bytes()
+        except OSError:
+            self._send_json(404, {"error": f"render not available: {view}"})
+            return
+        self._send_bytes(200, body, "image/png")
 
     def _send_json(self, status: int, payload: dict) -> None:
         """Answer with a JSON body."""

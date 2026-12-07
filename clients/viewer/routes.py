@@ -29,6 +29,7 @@ from clients.viewer.generate_api import (
     read_requirement,
     run_generation,
 )
+from clients.viewer.pending_files import render_names
 from clients.viewer.workspace import (
     LoadedWorkspace,
     WorkspaceError,
@@ -40,6 +41,8 @@ if TYPE_CHECKING:
 
 FILE_PREFIX = "/api/files/"
 PENDING_FILES_PREFIX = "/api/pending/files/"
+RENDER_PREFIX = "/api/renders/"
+PENDING_RENDER_PREFIX = "/api/pending/renders/"
 GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
@@ -96,6 +99,7 @@ def _get_index(handler: ViewerHandler) -> None:
 
 def _get_manifest(handler: ViewerHandler) -> None:
     payload = dict(handler.viewer.workspace.manifest)
+    payload["renders"] = render_names(handler.viewer.workspace.manifest)
     payload["engineering"] = engineering_facts(handler.viewer.workspace)
     payload["assembly"] = assembly_facts(handler.viewer.workspace)
     handler._send_json(200, payload)
@@ -122,6 +126,14 @@ def _get_pending_file(handler: ViewerHandler, rest: str) -> None:
     handler._serve_pending_file(rest)
 
 
+def _get_render(handler: ViewerHandler, rest: str) -> None:
+    handler._serve_render(rest)
+
+
+def _get_pending_render(handler: ViewerHandler, rest: str) -> None:
+    handler._serve_pending_render(rest)
+
+
 GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     "/": _get_index,
     "/api/manifest": _get_manifest,
@@ -133,6 +145,8 @@ GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
 GET_PREFIX_ROUTES: tuple[tuple[str, Callable[[ViewerHandler, str], None]], ...] = (
     (FILE_PREFIX, _get_file),
     (PENDING_FILES_PREFIX, _get_pending_file),
+    (RENDER_PREFIX, _get_render),
+    (PENDING_RENDER_PREFIX, _get_pending_render),
 )
 
 
