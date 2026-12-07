@@ -241,3 +241,18 @@ Follow these steps on a clean Windows machine to get the same working environmen
 
    The FreeCAD-marked tests need the `cmd` path from step 6 to be correct. To run only the
    tests that do not need FreeCAD, use `uv run pytest -m "not freecad" -q`.
+## Render timing
+
+Measured on 2026-12-06 with `aturb.verify.render.render_views` +
+`contact_sheet` (4 views at 800 x 800 px plus the 2 x 2 contact sheet), on an
+AMD Ryzen 5 5500U with Radeon Graphics, 16 GB RAM, Windows 11
+(10.0.26300.0), Python 3.12.1, numpy 2.5.4, Pillow 13.0.0:
+
+| Part | Source | Time |
+| ---- | ------ | ---- |
+| `plate_2holes` (stub fixture) | `packs/stub/fixtures/plate_2holes.step` | 1.163 s |
+| `enc0001` (enclosure housing, eval fixture) | `evals/tasks/enclosure_housing/project/out/enc0001/enc0001.step` | 2.348 s |
+| `brk0002` (ribbed L bracket, eval fixture) | `evals/tasks/ribbed_l_bracket/project/out/brk0002/brk0002.step` | 1.358 s |
+
+The eval fixtures are the committed public eval parts; no private material
+was used. Times are single runs, not averages.
