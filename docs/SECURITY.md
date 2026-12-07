@@ -104,6 +104,17 @@ transaction over several files and it is **not** a database: a reader can
 still see a workspace whose several files were written at different moments,
 and there is no rollback across files.
 
+## Images sent to model providers
+
+When a request carries images, the rendered PNG views of the built part (and
+any image the caller attaches) are sent to the configured model provider as
+base64 data URIs in the chat request. The provider receives the image bytes;
+the API key never leaves the machine. Customer drawings require written
+customer permission before anything is sent, and that permission must cover
+both the raw drawings and every drawing-derived artifact (renders, extracted
+dimensions, generated code). A local vision model is the planned option for
+confidential work.
+
 ## Planned
 
 - Run builds inside a container (or an equivalent OS sandbox) before any untrusted

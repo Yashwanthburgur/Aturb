@@ -116,6 +116,17 @@ overlap volume and the minimum clearance of the mate. An assembly is verified
 as a whole, so a part that is fine on its own can still fail as a member of an
 assembly.
 
+### Renders
+
+The neutral renderer lives in [`aturb/verify/render.py`](../aturb/verify/render.py).
+It reads an exported STEP with the neutral reader, tessellates it, and draws
+orthographic views (iso, front, top, right) with numpy and Pillow: flat
+Lambert shading, a deterministic numpy z-buffer, and depth-tested edge
+polylines. A verified build writes `<workspace>/renders/` (four views plus a
+2 x 2 contact sheet) and records them in the manifest's `[renders]` table.
+Rendering is advisory: a render failure is a manifest warning, never a failed
+build, and `render_views = false` skips it.
+
 ## The agent layer
 
 The agent layer lives in [`aturb/agent/`](../aturb/agent/). It writes the
