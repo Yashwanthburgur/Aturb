@@ -232,3 +232,110 @@ def test_a_missing_expectation_file_is_refused(tmp_path):
                        _settings(), STUB_PACK, timeout_s=60)
 
     assert client.requests == []
+
+
+def test_the_step_records_hold_the_output_ratio_and_the_source_lines(tmp_path):
+    """Every step record and its file hold the output ratio and the line count."""
+    record, _ = _run(tmp_path, [ANSWER_1, ANSWER_2, ANSWER_3])
+
+    for step in record.steps:
+        assert step.output_tokens_ratio == 50 / 8000
+        assert step.source_lines == 5
+    with record.result_file.open("rb") as handle:
+        raw = tomllib.load(handle)
+    for step in raw["steps"]:
+        assert step["output_tokens_ratio"] == 50 / 8000
+        assert step["source_lines"] == 5
+
+
+def test_the_output_ratio_is_zero_when_the_cap_is_zero(tmp_path):
+    """A zero output cap gives a zero ratio and never divides by zero."""
+    chain = load_chain_task(_chain_folder(tmp_path))
+    settings = _settings()
+    settings["max_output_tokens"] = 0
+
+    record = run_chain_task(
+        chain, tmp_path /
+        "results", _FakeClient([ANSWER_1, ANSWER_2, ANSWER_3]),
+        _runner(), settings, STUB_PACK, timeout_s=60)
+
+    assert all(step.output_tokens_ratio == 0.0 for step in record.steps)
+    assert all(step.source_lines == 5 for step in record.steps)
+
+
+def test_the_output_ratio_uses_the_final_attempt_only(tmp_path):
+    """The ratio watches the last attempt, not the cumulative token count."""
+    chain = load_chain_task(_chain_folder(tmp_path))
+    settings = _settings()
+    settings["max_attempts"] = 2
+    client = _FakeClient([BROKEN_SOURCE, ANSWER_1, ANSWER_2, ANSWER_3])
+
+    record = run_chain_task(chain, tmp_path / "results", client, _runner(),
+                            settings, STUB_PACK, timeout_s=60)
+
+    first = record.steps[0]
+    assert first.attempts == 2
+    assert first.output_tokens == 100
+    assert first.output_tokens_ratio == 50 / 8000
+    assert record.steps[1].output_tokens_ratio == 50 / 8000
+
+
+def _round_trip_chain_folder(tmp_path: Path) -> Path:
+    """Write a chain whose second step reverts to the seed and return it."""
+    folder = tmp_path / "chains" / CHAIN_ID
+    (folder / "seed").mkdir(parents=True, exist_ok=True)
+    (folder / "seed" / "plt0001_plate.stub").write_text(
+        SEED_SOURCE, encoding="utf-8")
+    step_dir = folder / "step_01"
+    (step_dir / "oracle").mkdir(parents=True, exist_ok=True)
+    (step_dir / "instruction.md").write_text(
+        "Lengthen the plate.\n", encoding="utf-8")
+    (step_dir / "oracle" / "plt0001_plate.stub").write_text(
+        ANSWER_1, encoding="utf-8")
+    (step_dir / "expected_edit.toml").write_text(
+        format_expected_edit_toml(
+            PART_ID, MEASURED, {"LENGTH_MM": "130.0"}, ["WIDTH_MM"]),
+        encoding="utf-8")
+    step_dir = folder / "step_02"
+    step_dir.mkdir(parents=True, exist_ok=True)
+    (step_dir / "instruction.md").write_text(
+        "Revert to the seed.\n", encoding="utf-8")
+    (step_dir / "expected_edit.toml").write_text(
+        format_expected_edit_toml(
+            PART_ID, MEASURED, {"LENGTH_MM": "120.0"}, ["WIDTH_MM"]),
+        encoding="utf-8")
+    (folder / "chain.toml").write_text(
+        CHAIN_FILE.replace(
+            'steps = ["step_01", "step_02", "step_03"]',
+            'steps = ["step_01", {step = "step_02", expect_like = "seed"}]'),
+        encoding="utf-8")
+    return folder
+
+
+def test_an_expect_like_step_passes_when_the_part_returns(tmp_path):
+    """A round trip passes when the model returns to the earlier state."""
+    chain = load_chain_task(_round_trip_chain_folder(tmp_path))
+    client = _FakeClient([ANSWER_1, SEED_SOURCE])
+
+    record = run_chain_task(chain, tmp_path / "results", client, _runner(),
+                            _settings(), STUB_PACK, timeout_s=60)
+
+    assert record.status == "pass"
+    assert record.total_steps == 2
+    assert record.steps_passed == 2
+    assert record.steps[1].passed is True
+
+
+def test_an_expect_like_step_fails_when_the_part_drifts(tmp_path):
+    """A round trip fails when the model does not return to the earlier state."""
+    chain = load_chain_task(_round_trip_chain_folder(tmp_path))
+    client = _FakeClient([ANSWER_1, ANSWER_2])
+
+    record = run_chain_task(chain, tmp_path / "results", client, _runner(),
+                            _settings(), STUB_PACK, timeout_s=60)
+
+    assert record.status == "fail"
+    assert record.steps_passed == 1
+    assert record.first_failed_step == "step_02"
+    assert record.steps[1].passed is False
+    assert "changed_params" in record.steps[1].failed_checks

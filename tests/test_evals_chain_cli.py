@@ -226,3 +226,31 @@ def test_the_module_is_lazy():
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert "lazy check forbidden: []" in result.stdout
+
+
+def test_the_summary_reports_the_output_watch(tmp_path, capsys):
+    """The summary counts the steps near the output cap and the largest source."""
+    _chains_folder(tmp_path)
+    factory = _Factory([ANSWER_1, ANSWER_2, ANSWER_1])
+    cfg = _cfg()
+    cfg["agent"]["max_output_tokens"] = 50
+
+    code = run_eval_chains_command(_args(tmp_path), cfg, factory)
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "output_ratio_warn=3" in out
+    assert "max_source_lines=5" in out
+
+
+def test_the_summary_reports_no_warning_by_default(tmp_path, capsys):
+    """A run whose answers are small reports no output warning."""
+    _chains_folder(tmp_path)
+    factory = _Factory([ANSWER_1, ANSWER_2, ANSWER_1])
+
+    code = run_eval_chains_command(_args(tmp_path), _cfg(), factory)
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "output_ratio_warn=0" in out
+    assert "max_source_lines=5" in out

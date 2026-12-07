@@ -186,3 +186,66 @@ def test_the_workspace_of_a_run_is_fresh(tmp_path):
 
     assert record.status == "pass"
     assert not (stale / "leftover.txt").exists()
+
+
+class _SequenceClient:
+    """A model client that answers with one canned candidate per call."""
+
+    def __init__(self, answers: list[str]):
+        self.answers = list(answers)
+        self.requests: list[ModelRequest] = []
+
+    def complete(self, request: ModelRequest) -> ModelResponse:
+        self.requests.append(request)
+        index = min(len(self.requests) - 1, len(self.answers) - 1)
+        return ModelResponse(
+            text=self.answers[index], input_tokens=100, output_tokens=50)
+
+
+def test_the_record_holds_the_output_ratio_and_the_source_lines(tmp_path):
+    """The record and its file hold the output ratio and the source line count."""
+    record = _run(tmp_path)
+
+    assert record.output_tokens_ratio == 50 / 8000
+    assert record.source_lines == 5
+    with record.result_file.open("rb") as handle:
+        raw = tomllib.load(handle)
+    assert raw["output_tokens_ratio"] == 50 / 8000
+    assert raw["source_lines"] == 5
+
+
+def test_the_output_ratio_is_zero_when_the_cap_is_zero(tmp_path):
+    """A zero output cap gives a zero ratio and never divides by zero."""
+    task = load_edit_task(_task(tmp_path))
+    settings = _settings()
+    settings["max_output_tokens"] = 0
+
+    record = run_edit_task(task, tmp_path / "results", _FakeClient(),
+                           _runner(), settings, STUB_PACK, timeout_s=60)
+
+    assert record.output_tokens_ratio == 0.0
+    assert record.source_lines == 5
+
+
+def test_the_output_ratio_uses_the_final_attempt_only(tmp_path):
+    """The ratio watches the last attempt, not the cumulative token count."""
+    task = load_edit_task(_task(tmp_path))
+    settings = _settings()
+    settings["max_attempts"] = 2
+    client = _SequenceClient([BROKEN_SOURCE, EDITED_SOURCE])
+
+    record = run_edit_task(task, tmp_path / "results", client, _runner(),
+                           settings, STUB_PACK, timeout_s=60)
+
+    assert record.status == "pass"
+    assert record.attempts == 2
+    assert record.output_tokens == 100
+    assert record.output_tokens_ratio == 50 / 8000
+
+
+def test_a_failing_seed_has_no_source_lines(tmp_path):
+    """A task that never seeded a part has no source to count."""
+    record = _run(tmp_path, seed_source=BROKEN_SOURCE)
+
+    assert record.source_lines == 0
+    assert record.output_tokens_ratio == 0.0

@@ -20,7 +20,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from aturb.agent.change_report import format_change_report
-from aturb.agent.revisions import RevisionError
+from aturb.agent.revisions import (
+    MANIFEST_FILE_NAME,
+    RevisionError,
+    active_revision_dir,
+    read_manifest,
+    read_part_source,
+)
 from aturb.agent.types import ModelClient
 from aturb.contract.runner import Runner
 from aturb.evals.edit_grade import MAX_SCORE, grade_edit
@@ -60,6 +66,8 @@ class EditRunRecord:
     failed_checks: tuple[str, ...]
     drifted_params: tuple[str, ...]
     change_report_text: str
+    output_tokens_ratio: float
+    source_lines: int
     workspace_dir: Path
     result_file: Path
 
@@ -110,6 +118,7 @@ def run_edit_task(
     generate = edit_res.generate
     report_text = (format_change_report(edit_res.change_report)
                    if edit_res.change_report is not None else "")
+    ratio = _output_ratio(generate, settings)
     if not edit_res.promoted:
         return _record(
             task, result_file, workspace, promoted=False,
@@ -117,7 +126,8 @@ def run_edit_task(
             output_tokens=generate.output_tokens, cost_usd=generate.cost_usd,
             stop_reason=generate.stop_reason,
             error=edit_res.error or "the edit was not promoted",
-            failed_checks=(NOT_PROMOTED,), change_report_text=report_text)
+            failed_checks=(NOT_PROMOTED,), change_report_text=report_text,
+            output_tokens_ratio=ratio)
     grade = grade_edit(task, workspace, seed_source=seed_source)
     return _record(
         task, result_file, workspace,
@@ -127,7 +137,8 @@ def run_edit_task(
         output_tokens=generate.output_tokens, cost_usd=generate.cost_usd,
         stop_reason=generate.stop_reason,
         failed_checks=tuple(c.name for c in grade.checks if not c.passed),
-        drifted_params=grade.drifted_params, change_report_text=report_text)
+        drifted_params=grade.drifted_params, change_report_text=report_text,
+        output_tokens_ratio=ratio)
 
 
 def _record(
@@ -149,6 +160,7 @@ def _record(
     failed_checks: tuple[str, ...] = (),
     drifted_params: tuple[str, ...] = (),
     change_report_text: str = "",
+    output_tokens_ratio: float = 0.0,
 ) -> EditRunRecord:
     """Build the record of a run and write it to its own file."""
     record = EditRunRecord(
@@ -158,9 +170,35 @@ def _record(
         output_tokens=output_tokens, cost_usd=cost_usd, stop_reason=stop_reason,
         error=error, failed_checks=failed_checks,
         drifted_params=drifted_params, change_report_text=change_report_text,
+        output_tokens_ratio=output_tokens_ratio,
+        source_lines=_source_lines(workspace),
         workspace_dir=workspace, result_file=result_file)
     atomic_write_text(result_file, _toml(record))
     return record
+
+
+def _output_ratio(generate, settings: dict) -> float:
+    """Return the share of the output cap that the final attempt used.
+
+    The ratio is 0.0 when the final attempt produced no tokens or when the
+    configured cap is zero or absent, so it never divides by zero.
+    """
+    final = int(getattr(generate, "final_output_tokens", 0) or 0)
+    cap = int(settings.get("max_output_tokens", 0) or 0)
+    if final <= 0 or cap <= 0:
+        return 0.0
+    return final / cap
+
+
+def _source_lines(workspace: Path) -> int:
+    """Return the line count of the source of the active revision, or 0."""
+    try:
+        revision_dir = active_revision_dir(workspace)
+        manifest = read_manifest(revision_dir / MANIFEST_FILE_NAME)
+        source = read_part_source(revision_dir, manifest)
+    except (OSError, ValueError):
+        return 0
+    return len(source.splitlines())
 
 
 def _fresh(workspace: Path) -> None:
@@ -215,6 +253,8 @@ def _toml(record: EditRunRecord) -> str:
         f"workspace_dir = {_string(WORKSPACE_DIR_NAME)}",
         f"result_file = {_string(RESULT_FILE_NAME)}",
         f"change_report_text = {_string(record.change_report_text)}",
+        f"output_tokens_ratio = {float(record.output_tokens_ratio)!r}",
+        f"source_lines = {int(record.source_lines)}",
     ]
     return "\n".join(lines) + "\n"
 

@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from aturb.evals.chain_runner import ChainRunRecord
 
 DEFAULT_REPEAT = 1  # starting default
+OUTPUT_RATIO_WARN = 0.8  # starting default
 CHAIN_TASK_FILE_NAME = "chain.toml"
 RESULTS_DIR_NAME = "results"
 PASS = "pass"
@@ -149,7 +150,12 @@ def _run_line(record: ChainRunRecord, index: int) -> str:
 
 
 def _summary(records: list[ChainRunRecord]) -> str:
-    """Return the summary line of the run."""
+    """Return the summary line of the run.
+
+    The line also reports how many steps came close to the output token cap
+    and the largest part source the run produced, so an answer that grows out
+    of control is visible without opening the per-step records.
+    """
     passed = sum(1 for record in records if record.status == PASS)
     failed = sum(1 for record in records if record.status == FAIL)
     errored = sum(1 for record in records if record.status == ERROR)
@@ -158,9 +164,14 @@ def _summary(records: list[ChainRunRecord]) -> str:
     tokens = sum(record.input_tokens + record.output_tokens
                  for record in records)
     cost = sum(record.cost_usd for record in records)
+    steps = [step for record in records for step in record.steps]
+    warned = sum(1 for step in steps
+                 if step.output_tokens_ratio > OUTPUT_RATIO_WARN)
+    max_lines = max((step.source_lines for step in steps), default=0)
     return (f"summary chains={len(records)} passed={passed} failed={failed} "
             f"errored={errored} score={score:.3f} tokens={tokens} "
-            f"cost={cost:.4f}")
+            f"cost={cost:.4f} output_ratio_warn={warned} "
+            f"max_source_lines={max_lines}")
 
 
 def _print_spread(records: list[ChainRunRecord]) -> None:

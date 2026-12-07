@@ -59,6 +59,8 @@ class ChainStepRecord:
     failed_checks: tuple[str, ...]
     drifted_params: tuple[str, ...]
     change_report_text: str
+    output_tokens_ratio: float
+    source_lines: int
 
 
 @dataclass(frozen=True)
@@ -157,7 +159,9 @@ def _run_step(chain: ChainTask, step: ChainStep, workspace_dir: Path,
         step_id=step.step_id, revision_id=edit_res.revision_id,
         attempts=generate.attempts, input_tokens=generate.input_tokens,
         output_tokens=generate.output_tokens, cost_usd=generate.cost_usd,
-        change_report_text=report_text)
+        change_report_text=report_text,
+        output_tokens_ratio=_output_ratio(generate, settings),
+        source_lines=len(_active_source(workspace_dir).splitlines()))
     if not edit_res.promoted:
         return ChainStepRecord(
             status="error", passed=False, score=0.0, max_score=CHAIN_MAX_SCORE,
@@ -184,7 +188,21 @@ def _step_error(step: ChainStep, error: str) -> ChainStepRecord:
         step_id=step.step_id, status="error", passed=False, score=0.0,
         max_score=CHAIN_MAX_SCORE, promoted=False, revision_id="", attempts=0,
         input_tokens=0, output_tokens=0, cost_usd=0.0, stop_reason=EDIT_FAILED,
-        error=error, failed_checks=(EDIT_FAILED,), drifted_params=(), change_report_text="")
+        error=error, failed_checks=(EDIT_FAILED,), drifted_params=(),
+        change_report_text="", output_tokens_ratio=0.0, source_lines=0)
+
+
+def _output_ratio(generate, settings: dict) -> float:
+    """Return the share of the output cap that the final attempt used.
+
+    The ratio is 0.0 when the final attempt produced no tokens or when the
+    configured cap is zero or absent, so it never divides by zero.
+    """
+    final = int(getattr(generate, "final_output_tokens", 0) or 0)
+    cap = int(settings.get("max_output_tokens", 0) or 0)
+    if final <= 0 or cap <= 0:
+        return 0.0
+    return final / cap
 
 
 def _active_source(workspace_dir: Path) -> str:

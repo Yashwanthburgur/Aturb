@@ -34,7 +34,12 @@ OUTPUTS = ("native", "step")
 
 @dataclass(frozen=True)
 class GenerateResult:
-    """The artifacts, measurements and bounded-run outcome of one request."""
+    """The artifacts, measurements and bounded-run outcome of one request.
+
+    ``output_tokens`` is the cumulative count over every attempt, while
+    ``final_output_tokens`` is the count of the last attempt alone, so a
+    caller can watch how large the answer that decided the run was.
+    """
 
     status: str
     part_id: str
@@ -49,6 +54,7 @@ class GenerateResult:
     attempts: int = 0
     input_tokens: int = 0
     output_tokens: int = 0
+    final_output_tokens: int = 0
     cost_usd: float = 0.0
     prompt_version: str = ""
     stop_reason: str = ""
@@ -145,6 +151,7 @@ def _generate(requirement, workspace, client, runner, settings, pack,
                 attempts=attempt,
                 input_tokens=input_tokens + outcome.input_tokens,
                 output_tokens=output_tokens + outcome.output_tokens,
+                final_output_tokens=outcome.output_tokens,
                 cost_usd=cost_usd + outcome.cost_usd,
                 prompt_version=first_version or outcome.prompt_version)
         if outcome.prompt_version:
@@ -156,6 +163,7 @@ def _generate(requirement, workspace, client, runner, settings, pack,
         result = replace(
             result, part_path=outcome.candidate_path or result.part_path,
             attempts=calls, input_tokens=input_tokens, output_tokens=output_tokens,
+            final_output_tokens=outcome.output_tokens,
             cost_usd=cost_usd, prompt_version=first_version)
         if outcome.status != "ok":
             return finish("error", "model_error", outcome.error)
