@@ -1,0 +1,9 @@
+# Step mix: 13 parameter steps (65%), 4 round-trip steps (20%), 3 hand-written feature steps (15%).
+# Round trips: step_05 -> seed, step_09 -> step_06, step_14 -> step_11, step_18 -> step_16.
+# Hand-written features: step_11 (central hole), step_16 (corner fillet), step_19 (counterbores).
+chain_id = "plate_long_20"
+part_id = "plt0001"
+name = "Plate long chain"
+description = "Twenty cumulative edits on a rectangular mounting plate."
+seed_part = "seed/plt0001_base_plate.py"
+steps = ["step_01", "step_02", "step_03", "step_04", {step = "step_05", expect_like = "seed"}, "step_06", "step_07", "step_08", {step = "step_09", expect_like = "step_06"}, "step_10", "step_11", "step_12", "step_13", {step = "step_14", expect_like = "step_11"}, "step_15", "step_16", "step_17", {step = "step_18", expect_like = "step_16"}, "step_19", "step_20"]

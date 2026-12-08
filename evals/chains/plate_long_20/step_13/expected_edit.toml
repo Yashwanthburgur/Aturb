@@ -1,0 +1,14 @@
+# GENERATED from oracle/ by tools/make_chain_expectations.py — do not edit by hand
+part_id = "plt0001"
+volume_mm3 = 43931.858498
+bbox_size_mm = [150.0, 60.0, 5.0]
+hole_count = 3
+hole_diameters_mm = [8.0, 8.0, 12.0]
+unchanged_params = ["CENTER_HOLE_DIA_MM", "HOLE_DIA_MM", "HOLE_PITCH_MM", "THICKNESS_MM", "WIDTH_MM"]
+
+[face_types]
+cylinder = 3
+plane = 6
+
+[changed_params]
+LENGTH_MM = "150.0"
