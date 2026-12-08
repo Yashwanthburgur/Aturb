@@ -1,15 +1,15 @@
 # GENERATED from oracle/ by tools/make_chain_expectations.py — do not edit by hand
 part_id = "hub0001"
-volume_mm3 = 63969.798799
-bbox_size_mm = [80.0, 80.0, 30.0]
+volume_mm3 = 66955.882617
+bbox_size_mm = [80.0, 80.0, 40.0]
 hole_count = 10
-hole_diameters_mm = [8.0, 8.0, 8.0, 8.0, 12.0, 12.0, 12.0, 12.0, 14.0, 28.0]
+hole_diameters_mm = [8.0, 8.0, 8.0, 8.0, 12.0, 12.0, 12.0, 12.0, 15.0, 18.0]
 unchanged_params = ["BOLT_CBORE_DEPTH_MM", "BOLT_CBORE_DIA_MM", "BOLT_CIRCLE_RADIUS_MM", "BOLT_HOLE_COUNT", "BOLT_HOLE_DIAMETER_MM", "BORE_DIAMETER_MM", "COUNTERBORE_DEPTH_MM", "COUNTERBORE_DIAMETER_MM", "FLANGE_DIAMETER_MM", "FLANGE_FILLET_RADIUS_MM", "FLANGE_THICKNESS_MM", "HUB_CHAMFER_SIZE_MM", "HUB_DIAMETER_MM", "HUB_HEIGHT_MM"]
 
 [face_types]
 cone = 1
-cylinder = 12
-plane = 8
+cylinder = 13
+plane = 9
 torus = 1
 
 [changed_params]

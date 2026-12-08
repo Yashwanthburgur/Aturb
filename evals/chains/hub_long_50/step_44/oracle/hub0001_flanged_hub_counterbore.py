@@ -9,9 +9,9 @@ FLANGE_DIAMETER_MM = 80.0
 FLANGE_THICKNESS_MM = 10.0
 HUB_DIAMETER_MM = 40.0
 HUB_HEIGHT_MM = 20.0
-COUNTERBORE_DIAMETER_MM = 28.0
+COUNTERBORE_DIAMETER_MM = 18.0
 COUNTERBORE_DEPTH_MM = 8.0
-BORE_DIAMETER_MM = 14.0
+BORE_DIAMETER_MM = 15.0
 BOLT_HOLE_DIAMETER_MM = 8.0
 BOLT_CIRCLE_RADIUS_MM = 30.0
 BOLT_HOLE_COUNT = 4
@@ -132,7 +132,7 @@ def build(doc):
 
     bore_sketch = body.newObject("Sketcher::SketchObject", "BoreSketch")
     bore_sketch.Placement = App.Placement(
-        App.Vector(0, 0, top_z), App.Rotation())
+        App.Vector(0, 0, top_z + BOSS_HEIGHT_MM), App.Rotation())
     bore_sketch.addGeometry(Part.Circle(
         App.Vector(0, 0, 0), App.Vector(0, 0, 1), BORE_DIAMETER_MM / 2), False)
     bore = body.newObject("PartDesign::Pocket", "CentralBore")
@@ -143,13 +143,13 @@ def build(doc):
     cbore_sketch = body.newObject(
         "Sketcher::SketchObject", "CounterboreSketch")
     cbore_sketch.Placement = App.Placement(
-        App.Vector(0, 0, top_z), App.Rotation())
+        App.Vector(0, 0, top_z + BOSS_HEIGHT_MM), App.Rotation())
     cbore_sketch.addGeometry(Part.Circle(
         App.Vector(0, 0, 0), App.Vector(0, 0, 1), COUNTERBORE_DIAMETER_MM / 2), False)
     cbore = body.newObject("PartDesign::Pocket", "Counterbore")
     cbore.Profile = cbore_sketch
     cbore.Type = "Length"
-    cbore.Length = COUNTERBORE_DEPTH_MM
+    cbore.Length = COUNTERBORE_DEPTH_MM + BOSS_HEIGHT_MM
     doc.recompute()
 
     return body

@@ -1,1 +1,1 @@
-Make the counterbore 8 mm deep
+Make the counterbore 9 mm deep

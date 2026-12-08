@@ -1,1 +1,1 @@
-Make the bolt counterbores 12 mm in diameter
+Make the central counterbore 18 mm in diameter

@@ -1,6 +1,6 @@
 # GENERATED from oracle/ by tools/make_chain_expectations.py — do not edit by hand
 part_id = "hub0001"
-volume_mm3 = 62791.308855
+volume_mm3 = 62514.848702
 bbox_size_mm = [80.0, 80.0, 30.0]
 hole_count = 6
 hole_diameters_mm = [8.0, 8.0, 8.0, 8.0, 18.0, 26.0]
