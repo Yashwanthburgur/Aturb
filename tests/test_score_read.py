@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -128,3 +129,32 @@ def test_unreadable_truth_exits_2(tmp_path, capsys):
 
     assert code == 2
     assert "cannot read" in capsys.readouterr().err
+
+
+def test_cli_subprocess_scores_reply(tmp_path):
+    reply_path = _write(tmp_path / "reply.txt", "length = 120\nwidth = 60\n")
+    truth_path = _write(tmp_path / "truth.toml", "length = 120.0\nwidth = 60.0\n")
+    script = Path(__file__).resolve().parents[1] / "tools" / "spikes" / "score_read.py"
+
+    result = subprocess.run(
+        [sys.executable, str(script), str(reply_path), str(truth_path)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0
+    assert "correct 2 of 2" in result.stdout
+
+
+def test_cli_subprocess_missing_args_exits_2():
+    script = Path(__file__).resolve().parents[1] / "tools" / "spikes" / "score_read.py"
+
+    result = subprocess.run(
+        [sys.executable, str(script)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 2
