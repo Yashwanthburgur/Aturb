@@ -33,6 +33,10 @@ CHAIN_DIRS = tuple(sorted(
     if path.is_dir() and (path / "chain.toml").is_file()))
 MIN_CHAINS = 3  # starting default
 EXPECTED_STEPS = 8
+EXPECTED_STEPS_BY_CHAIN = {
+    "plate_long_20": 20,
+    "hub_long_50": 50,
+}
 FORBIDDEN_CAD_TOKENS = (
     "freecad", "partdesign", "sketcher", "solidworks", "fusion", "onshape",
     "openscad", "fcstd",
@@ -80,6 +84,11 @@ def _oracle_file(chain, step) -> Path:
     return step.step_dir / "oracle" / chain.seed_part.name
 
 
+def _expected_steps(chain_id: str) -> int:
+    """Return the expected step count for a committed evaluation chain."""
+    return EXPECTED_STEPS_BY_CHAIN.get(chain_id, EXPECTED_STEPS)
+
+
 def test_chain_suite_has_minimum_count():
     """The evaluation suite contains the required number of chains."""
     assert len(CHAIN_DIRS) >= MIN_CHAINS
@@ -87,11 +96,11 @@ def test_chain_suite_has_minimum_count():
 
 @pytest.mark.parametrize("chain_dir", CHAIN_DIRS, ids=lambda path: path.name)
 def test_chain_manifest_and_step_count(chain_dir):
-    """Every manifest loads, names its folder and contains eight steps."""
+    """Every manifest loads, names its folder and matches its step count."""
     chain = load_chain_task(chain_dir)
 
     assert chain.chain_id == chain_dir.name
-    assert len(chain.steps) == EXPECTED_STEPS
+    assert len(chain.steps) == _expected_steps(chain.chain_id)
 
 
 @pytest.mark.parametrize("chain_dir", CHAIN_DIRS, ids=lambda path: path.name)
@@ -157,10 +166,11 @@ def test_chain_oracle_passes_and_noop_fails(chain_dir, tmp_path, freecad_env):
         chain, tmp_path / "results", oracle_client, runner, settings, pack,
         timeout_s=seconds)
 
+    expected = _expected_steps(chain.chain_id)
     assert record.passed is True
     assert record.score == 1.0
-    assert record.steps_passed == EXPECTED_STEPS
-    assert record.total_steps == EXPECTED_STEPS
+    assert record.steps_passed == expected
+    assert record.total_steps == expected
     assert record.first_failed_step == ""
     assert record.stop_reason == "completed"
     for step_record in record.steps:
