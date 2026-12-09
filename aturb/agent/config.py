@@ -45,6 +45,7 @@ DEFAULTS: dict[str, object] = {
     "input_price_per_mtok": 0.0,  # starting default
     "output_price_per_mtok": 0.0,  # starting default
     "timeout_s": 120,  # starting default
+    "request_timeout_s": 300.0,  # starting default
     "reasoning_effort": "",  # starting default
     "image_token_estimate": 1500,  # starting default
     "render_views": True,  # starting default
@@ -72,6 +73,7 @@ def agent_settings(cfg: dict) -> dict:
         if key in section:
             settings[key] = section[key]
     _validate_loop_limits(settings)
+    _validate_request_timeout(settings)
     settings["reasoning_effort"] = _reasoning_effort(
         settings["reasoning_effort"])
     return settings
@@ -87,6 +89,17 @@ def _validate_loop_limits(settings: dict) -> None:
         if value < minimum:
             raise AgentError(
                 f"the agent setting {key!r} must be at least {minimum}")
+
+
+def _validate_request_timeout(settings: dict) -> None:
+    """Require a positive numeric HTTP request timeout."""
+    value = settings["request_timeout_s"]
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise AgentError(
+            "the agent setting 'request_timeout_s' must be a number")
+    if value <= 0:
+        raise AgentError(
+            "the agent setting 'request_timeout_s' must be greater than 0")
 
 
 def _reasoning_effort(value: object) -> str:
@@ -119,6 +132,7 @@ VISION_KEYS = (
     "max_input_tokens",
     "max_output_tokens",
     "max_cost_usd",
+    "request_timeout_s",
 )
 
 

@@ -29,6 +29,8 @@ max_total_output_tokens = 24000         # starting default
 input_price_per_mtok = 0.0              # starting default
 output_price_per_mtok = 0.0             # starting default
 timeout_s = 120                         # starting default
+# HTTP request timeout for reasoning models, in seconds.
+request_timeout_s = 300.0               # starting default
 # Optional. The reasoning effort of the model, as one word: "low", "medium",
 # "high" or "none". Leave it empty and the request carries no reasoning
 # effort at all, which is exactly the request that was sent before.
@@ -47,3 +49,4 @@ render_views = true                     # starting default
 # max_input_tokens = 20000                # starting default
 # max_output_tokens = 8000                # starting default
 # max_cost_usd = 0.50                     # starting default
+# request_timeout_s = 300.0               # starting default

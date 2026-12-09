@@ -41,6 +41,7 @@ def test_absent_vision_section_falls_back_to_agent():
     assert settings["max_input_tokens"] == 20000
     assert settings["max_output_tokens"] == 8000
     assert settings["max_cost_usd"] == 0.50
+    assert settings["request_timeout_s"] == 300.0
     assert settings["provider"] == "openai_compatible"
 
 
@@ -81,6 +82,7 @@ def test_every_vision_key_can_be_overridden():
         "max_input_tokens": 1000,
         "max_output_tokens": 500,
         "max_cost_usd": 2.0,
+        "request_timeout_s": 450.0,
     }
     settings = vision_settings(_cfg(vision))
 

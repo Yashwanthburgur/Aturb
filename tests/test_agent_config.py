@@ -28,6 +28,7 @@ DEFAULTS = {
     "input_price_per_mtok": 0.0,
     "output_price_per_mtok": 0.0,
     "timeout_s": 120,
+    "request_timeout_s": 300.0,
     "reasoning_effort": "",
     "image_token_estimate": 1500,
     "render_views": True,
@@ -48,6 +49,7 @@ OVERRIDES = {
     "input_price_per_mtok": 0.15,
     "output_price_per_mtok": 0.60,
     "timeout_s": 45,
+    "request_timeout_s": 450.0,
     "reasoning_effort": "high",
     "image_token_estimate": 2500,
     "render_views": False,
@@ -173,6 +175,13 @@ def test_loop_limits_have_a_positive_attempt_bound_and_nonnegative_caps():
                        ("max_total_output_tokens", -1)):
         with pytest.raises(AgentError):
             agent_settings({"agent": {key: value}})
+
+
+@pytest.mark.parametrize("value", [0, -1, True, "300"])
+def test_request_timeout_must_be_a_positive_number(value):
+    """The HTTP request timeout is numeric and strictly positive."""
+    with pytest.raises(AgentError):
+        agent_settings({"agent": {"request_timeout_s": value}})
 
 
 def test_the_reasoning_effort_is_optional():

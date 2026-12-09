@@ -29,6 +29,7 @@ from aturb.agent.types import AgentError, ModelRequest, ModelResponse
 
 CHAT_COMPLETIONS_PATH = "/chat/completions"
 REDACTED = "<redacted>"
+DEFAULT_TIMEOUT_S = 300.0  # starting default
 
 Transport = Callable[[str, dict[str, Any], dict[str, str], float], str]
 
@@ -60,7 +61,7 @@ class HttpModelClient:
         base_url: str,
         model: str,
         api_key: str,
-        timeout: float = 60.0,  # starting default
+        timeout: float = DEFAULT_TIMEOUT_S,
         transport: Transport | None = None,
         *,
         endpoint: str = CHAT_COMPLETIONS_PATH,  # starting default
@@ -96,12 +97,13 @@ class HttpModelClient:
         and the optional reasoning effort. The API key is never read from the
         settings: it comes from the environment variable they name.
         """
+        request_timeout = float(settings.get(
+            "request_timeout_s", DEFAULT_TIMEOUT_S))
         return cls(
             base_url=str(settings["base_url"]),
             model=str(settings["model"]),
             api_key=api_key,
-            timeout=float(settings["timeout_s"]
-                          ) if timeout is None else timeout,
+            timeout=request_timeout if timeout is None else timeout,
             transport=transport,
             provider=str(settings["provider"]),
             reasoning_effort=str(settings.get("reasoning_effort", "")),
@@ -172,7 +174,8 @@ class HttpModelClient:
         """
         if not request.images:
             return request.prompt
-        content: list[dict[str, Any]] = [{"type": "text", "text": request.prompt}]
+        content: list[dict[str, Any]] = [
+            {"type": "text", "text": request.prompt}]
         for image in request.images:
             encoded = base64.b64encode(image.data).decode("ascii")
             content.append({

@@ -151,6 +151,22 @@ def test_the_request_body_holds_the_reasoning_effort_when_it_is_set():
                          "reasoning_effort"}
 
 
+def test_the_client_from_settings_uses_the_request_timeout():
+    """The configured request timeout is forwarded, with a 300 s fallback."""
+    settings = {
+        "base_url": BASE_URL,
+        "model": MODEL,
+        "provider": "openai_compatible",
+        "request_timeout_s": 5.0,
+    }
+    client = HttpModelClient.from_settings(settings, API_KEY)
+    assert client.timeout == 5.0
+
+    del settings["request_timeout_s"]
+    client = HttpModelClient.from_settings(settings, API_KEY)
+    assert client.timeout == 300.0
+
+
 def test_the_client_from_settings_takes_the_reasoning_effort():
     """A client built from the settings carries the named reasoning effort."""
     transport = _FakeTransport(_answer())
