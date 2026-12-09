@@ -30,8 +30,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 LOCAL_CONFIG = REPO_ROOT / "aturb.local.toml"
 ENV_FILE = REPO_ROOT / ".env"
 
-TIMEOUT_S = 30  # starting default
-MAX_TOKENS = 512  # starting default
+TIMEOUT_S = 180  # starting default
+MAX_TOKENS = 4096  # starting default
 ENDPOINT_PATH = "/chat/completions"
 REDACTED = "<redacted>"
 MEDIA_TYPES = {".png": "image/png",
@@ -93,7 +93,8 @@ def media_type_for(path: Path) -> str:
     return media_type
 
 
-def build_request_body(model: str, prompt: str, image_path: Path) -> dict[str, Any]:
+def build_request_body(model: str, prompt: str, image_path: Path,
+                       max_tokens: int = MAX_TOKENS) -> dict[str, Any]:
     media_type = media_type_for(image_path)
     encoded = base64.b64encode(image_path.read_bytes()).decode("ascii")
     return {
@@ -110,7 +111,7 @@ def build_request_body(model: str, prompt: str, image_path: Path) -> dict[str, A
                 ],
             }
         ],
-        "max_tokens": MAX_TOKENS,
+        "max_tokens": max_tokens,
         "stream": False,
     }
 
@@ -120,7 +121,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--image", required=True, type=Path)
     parser.add_argument("--prompt-file", required=True, type=Path)
     parser.add_argument("--model", default=None)
+    parser.add_argument("--max-tokens", type=int, default=MAX_TOKENS)
     args = parser.parse_args(argv[1:])
+    if args.max_tokens <= 0:
+        print("error: --max-tokens must be greater than 0", file=sys.stderr)
+        return 2
 
     if not args.image.is_file():
         print(f"error: no image at {args.image}", file=sys.stderr)
@@ -149,7 +154,7 @@ def main(argv: list[str]) -> int:
         return 2
 
     prompt = args.prompt_file.read_text(encoding="utf-8").strip()
-    body = build_request_body(model, prompt, args.image)
+    body = build_request_body(model, prompt, args.image, args.max_tokens)
     url = base_url + ENDPOINT_PATH
     request = urllib.request.Request(
         url,
