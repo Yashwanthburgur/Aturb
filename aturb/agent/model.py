@@ -24,14 +24,56 @@ import urllib.error
 import urllib.request
 from typing import Any, Callable
 
-from aturb.agent.http_retry import MAX_HTTP_RETRIES, request_with_retries
+from aturb.agent.http_retry import MAX_HTTP_RETRIES
+from aturb.agent.http_retry import request_with_retries as _request_with_retries
 from aturb.agent.types import AgentError, ModelRequest, ModelResponse
 
 CHAT_COMPLETIONS_PATH = "/chat/completions"
 REDACTED = "<redacted>"
 DEFAULT_TIMEOUT_S = 300.0  # starting default
+MAX_TIMEOUT_RETRIES = 1  # starting default
 
 Transport = Callable[[str, dict[str, Any], dict[str, str], float], str]
+
+
+class _TimeoutRetryExhausted(Exception):
+    """Stop the shared retry loop after the timeout-specific budget."""
+
+    def __init__(self, original):
+        self.original = original
+
+
+def _is_timeout(exc):
+    return isinstance(exc, TimeoutError) or (
+        isinstance(exc, urllib.error.URLError)
+        and isinstance(exc.reason, TimeoutError))
+
+
+def request_with_retries(
+    transport: Transport,
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float,
+    max_retries: int,
+    sleep_fn: Callable[[float], None],
+) -> str:
+    """Use the shared retry loop with a smaller budget for timeouts."""
+    timeout_attempts = 0
+
+    def capped_transport(url, body, headers, timeout):
+        nonlocal timeout_attempts
+        try:
+            return transport(url, body, headers, timeout)
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if _is_timeout(exc):
+                timeout_attempts += 1
+                if timeout_attempts >= 1 + MAX_TIMEOUT_RETRIES:
+                    raise _TimeoutRetryExhausted(exc) from exc
+            raise
+
+    return _request_with_retries(
+        capped_transport, url, body, headers, timeout, max_retries, sleep_fn)
 
 
 def http_transport(
@@ -119,9 +161,12 @@ class HttpModelClient:
             "Accept": "application/json",
         }
         try:
-            text = request_with_retries(
-                self.transport, url, body, headers, self.timeout,
-                self.max_retries, self.sleep_fn)
+            try:
+                text = request_with_retries(
+                    self.transport, url, body, headers, self.timeout,
+                    self.max_retries, self.sleep_fn)
+            except _TimeoutRetryExhausted as exc:
+                raise exc.original from exc
         except urllib.error.HTTPError as exc:
             raise AgentError(
                 self._safe(

@@ -20,7 +20,7 @@ from typing import Any
 import pytest
 
 from aturb.agent.config import agent_settings
-from aturb.agent.model import HttpModelClient, http_transport
+from aturb.agent.model import MAX_TIMEOUT_RETRIES, HttpModelClient, http_transport
 from aturb.agent.types import AgentError, ModelRequest
 from aturb.cli import _model_client
 from clients.viewer.edit_api import _default_client_factory as _edit_client_factory
@@ -80,6 +80,17 @@ def _failing_transport(failure: Exception):
         raise failure
 
     return transport
+
+
+def _counting_failure(failure: Exception):
+    """Return a call list and a transport that always raises ``failure``."""
+    calls = []
+
+    def transport(*args):
+        calls.append(args)
+        raise failure
+
+    return calls, transport
 
 
 def _http_error() -> urllib.error.HTTPError:
@@ -412,6 +423,31 @@ def test_a_timeout_raises():
         client.complete(_request())
 
     assert "timed out" in str(excinfo.value)
+
+
+@pytest.mark.parametrize("failure", [
+    TimeoutError("timed out"),
+    urllib.error.URLError(TimeoutError("timed out")),
+])
+def test_timeouts_stop_after_the_capped_retry_budget(failure):
+    """Bare and wrapped timeouts both stop after two total attempts."""
+    calls, transport = _counting_failure(failure)
+    client = _client(transport, sleep_fn=lambda _: None)
+    with pytest.raises(AgentError):
+        client.complete(_request())
+    assert len(calls) == 1 + MAX_TIMEOUT_RETRIES
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_transient_http_errors_keep_the_full_retry_budget(status):
+    """Fast transient HTTP errors still use all six attempts."""
+    failure = urllib.error.HTTPError(
+        BASE_URL, status, "retry", Message(), BytesIO(b""))
+    calls, transport = _counting_failure(failure)
+    client = _client(transport, sleep_fn=lambda _: None)
+    with pytest.raises(AgentError):
+        client.complete(_request())
+    assert len(calls) == 6
 
 
 def test_a_transport_failure_raises():
