@@ -53,10 +53,24 @@ def build_plan_prompt(requirement: str, part_id: str,
     return f"""Decompose this mechanical requirement into 2..{max_steps} ordered,
 self-contained, verifiable build steps for part {part_id}.
 
-Step 1 must build only the primary base body or main cross-section with a clean
-parametric PARAMS block as one valid solid. Each later step adds one cohesive
-feature group on the previous verified revision: primary cutouts or holes,
-secondary flanges or ears, reliefs, then fillets or chamfers last. Do not rewrite
+Every step's instruction MUST be completely self-contained: it must carry every
+exact numeric dimension, angle, radius, spacing, and symmetry rule needed for
+THAT step alone, so the step can be executed without reading the requirement or
+any other step. Never refer to "the requirement", "as specified", or another
+step for missing numbers.
+
+Never mention deferred features or their dimensions inside an earlier step's
+instruction. step_01 describes ONLY the base solid and must never mention later
+holes, cutouts, ears, reliefs, or flat-blank dimensions. Each later step may
+mention only its own feature group plus the fact that earlier geometry is
+preserved.
+
+Keep step_01 intentionally minimal: only the simple primary body or main
+cross-section as one valid solid with a clean parametric PARAMS block. Split
+complex multi-bend or multi-feature parts into clean, small atomic steps (for
+example: base profile, then shoulders or lips, then holes and slots, then
+reliefs, then ears, then fillets or chamfers last). Each later step adds one
+cohesive feature group on the previous verified revision. Do not rewrite
 unrelated parameters or repeat earlier work.
 
 Return strict JSON in one fenced ```json block with this shape:

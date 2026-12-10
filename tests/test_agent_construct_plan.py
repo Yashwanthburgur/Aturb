@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from aturb.agent.construct_plan import (
+    build_plan_prompt,
     load_plan,
     parse_plan_response,
     plan_construction,
@@ -39,6 +40,16 @@ class _Client:
 def _settings():
     return {"model": "fake", "max_output_tokens": 8000,
             "input_price_per_mtok": 0.0, "output_price_per_mtok": 0.0}
+
+
+def test_build_plan_prompt_requires_self_contained_steps():
+    prompt = build_plan_prompt("build a plate", "part0001")
+    lowered = " ".join(prompt.lower().split())
+    assert "self-contained" in lowered
+    assert "every exact numeric dimension" in lowered
+    assert "never mention deferred features" in lowered
+    assert "step_01 describes only the base solid" in lowered
+    assert "atomic steps" in lowered
 
 
 def test_parse_fenced_and_raw_json():
