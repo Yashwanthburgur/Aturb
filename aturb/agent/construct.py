@@ -1,0 +1,225 @@
+"""Incremental construction through the existing generate and edit contracts."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+
+from aturb.agent.construct_plan import (
+    MAX_PLAN_STEPS,
+    ConstructionPlan,
+    ConstructionStep,
+    plan_construction,
+    save_plan,
+)
+from aturb.agent.edit import edit_part
+from aturb.agent.generate import generate_part
+from aturb.agent.generate_cli import write_generate_manifest
+from aturb.agent.record import toml_string
+from aturb.agent.revisions import (
+    MANIFEST_FILE_NAME,
+    active_revision_dir,
+    ensure_history,
+    load_history,
+    read_manifest,
+    read_part_source,
+)
+from aturb.workspace.io import atomic_write_text
+
+
+@dataclass(frozen=True)
+class ConstructStepRecord:
+    step_id: str
+    title: str
+    status: str
+    revision_id: str
+    attempts: int
+    input_tokens: int
+    output_tokens: int
+    final_output_tokens: int
+    output_tokens_ratio: float
+    source_lines: int
+    cost_usd: float
+    stop_reason: str
+    error: str = ""
+
+
+@dataclass(frozen=True)
+class ConstructResult:
+    part_id: str
+    status: str
+    passed: bool
+    steps_completed: int
+    total_steps: int
+    failed_step: str
+    active_revision: str
+    stop_reason: str
+    error: str
+    plan: ConstructionPlan | None
+    steps: tuple[ConstructStepRecord, ...]
+    input_tokens: int
+    output_tokens: int
+    cost_usd: float
+    workspace_dir: Path
+    result_file: Path
+
+
+def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
+                   runner, settings: dict, pack, *,
+                   plan: ConstructionPlan | None = None, plan_only: bool = False,
+                   timeout_s: int = 60, render_views: bool = True,
+                   max_steps: int = MAX_PLAN_STEPS) -> ConstructResult:
+    """Plan and build one part, stopping at the first unverified step."""
+    workspace = Path(workspace_dir)
+    workspace.mkdir(parents=True, exist_ok=True)
+    settings = dict(settings)
+    settings["render_views"] = render_views
+    totals = [0, 0, 0.0]
+    if plan is None:
+        planned = plan_construction(requirement, part_id, client, settings,
+                                    max_steps=max_steps)
+        _add(totals, planned.input_tokens,
+             planned.output_tokens, planned.cost_usd)
+        if not planned.ok:
+            return _finish(part_id, workspace, "error", False, 0, 0, "", "",
+                           planned.stop_reason, planned.error, None, (), totals)
+        plan = planned.plan
+    save_plan(plan, workspace / "plan.toml")
+    if plan_only:
+        return _finish(part_id, workspace, "planned", True, 0, len(plan.steps),
+                       "", "", "plan_only", "", plan, (), totals)
+
+    records: list[ConstructStepRecord] = []
+    completed = 0
+    first = plan.steps[0]
+    generated = generate_part(
+        _step_one_requirement(requirement, plan), workspace, client, runner,
+        settings, pack, timeout_s, part_id=part_id)
+    write_generate_manifest(generated)
+    _add(totals, generated.input_tokens,
+         generated.output_tokens, generated.cost_usd)
+    if generated.status != "ok":
+        records.append(_record(first, generated, settings, workspace))
+        return _finish(part_id, workspace, "error", False, completed,
+                       len(plan.steps), first.step_id, _active(workspace),
+                       generated.stop_reason, generated.error, plan, records, totals)
+    history = ensure_history(workspace)
+    completed = 1
+    records.append(_record(first, generated, settings, workspace,
+                           revision_id=history.active_revision))
+
+    for index, step in enumerate(plan.steps[1:], start=1):
+        try:
+            edited = edit_part(
+                workspace, _step_edit_instruction(
+                    requirement, plan, index), client,
+                runner, settings, pack, timeout_s, require_approval=False)
+        except Exception as exc:
+            records.append(ConstructStepRecord(
+                step.step_id, step.title, "error", "", 0, 0, 0, 0, 0.0,
+                _source_lines(workspace), 0.0, "edit_error", str(exc)))
+            return _finish(part_id, workspace, "error", False, completed,
+                           len(plan.steps), step.step_id, _active(workspace),
+                           "edit_error", str(exc), plan, records, totals)
+        generated = edited.generate
+        _add(totals, generated.input_tokens, generated.output_tokens,
+             generated.cost_usd)
+        records.append(_record(step, generated, settings, workspace,
+                               revision_id=edited.revision_id,
+                               status=edited.status, error=edited.error))
+        if not edited.promoted:
+            return _finish(part_id, workspace, "error", False, completed,
+                           len(plan.steps), step.step_id, edited.active_revision,
+                           generated.stop_reason, edited.error or generated.error,
+                           plan, records, totals)
+        completed += 1
+    return _finish(part_id, workspace, "ok", True, completed, len(plan.steps),
+                   "", _active(workspace), "built", "", plan, records, totals)
+
+
+def _step_one_requirement(requirement: str, plan: ConstructionPlan) -> str:
+    first = plan.steps[0]
+    return (f"Build ONLY {first.step_id} now as one valid single solid.\n"
+            f"Current step: {first.title}\n{first.instruction}\n"
+            f"Verify focus: {first.verify_focus}\n\n"
+            f"Ordered outline (later steps are deferred):\n{_outline(plan)}\n\n"
+            f"Full requirement for dimensional reference:\n{requirement.strip()}")
+
+
+def _step_edit_instruction(requirement: str, plan: ConstructionPlan,
+                           index: int) -> str:
+    step = plan.steps[index]
+    completed = ", ".join(item.step_id for item in plan.steps[:index])
+    remaining = ", ".join(
+        item.step_id for item in plan.steps[index + 1:]) or "none"
+    return (f"Apply ONLY {step.step_id}: {step.title}\n{step.instruction}\n"
+            f"Verify focus: {step.verify_focus}\n"
+            f"Preserve all previously verified geometry. Completed: {completed}. "
+            f"Deferred: {remaining}.\n\n"
+            f"Full requirement for dimensional reference:\n{requirement.strip()}")
+
+
+def _outline(plan: ConstructionPlan) -> str:
+    return "\n".join(f"- {step.step_id}: {step.title}" for step in plan.steps)
+
+
+def _record(step: ConstructionStep, generated, settings: dict, workspace: Path,
+            *, revision_id: str = "", status: str = "", error: str = ""):
+    cap = int(settings.get("max_output_tokens", 0) or 0)
+    final = int(generated.final_output_tokens or 0)
+    return ConstructStepRecord(
+        step.step_id, step.title, status or generated.status, revision_id,
+        generated.attempts, generated.input_tokens, generated.output_tokens,
+        final, final / cap if cap else 0.0, _source_lines(workspace),
+        generated.cost_usd, generated.stop_reason, error or generated.error)
+
+
+def _source_lines(workspace: Path) -> int:
+    try:
+        revision = active_revision_dir(workspace)
+        manifest = read_manifest(revision / MANIFEST_FILE_NAME)
+        return len(read_part_source(revision, manifest).splitlines())
+    except Exception:
+        return 0
+
+
+def _active(workspace: Path) -> str:
+    try:
+        return load_history(workspace).active_revision
+    except Exception:
+        return ""
+
+
+def _add(totals: list, input_tokens: int, output_tokens: int, cost: float) -> None:
+    totals[0] += input_tokens
+    totals[1] += output_tokens
+    totals[2] += cost
+
+
+def _finish(part_id: str, workspace: Path, status: str, passed: bool,
+            completed: int, total: int, failed: str, active: str, reason: str,
+            error: str, plan: ConstructionPlan | None,
+            records: list[ConstructStepRecord], totals: list) -> ConstructResult:
+    result = ConstructResult(
+        part_id, status, passed, completed, total, failed, active, reason, error,
+        plan, tuple(records), totals[0], totals[1], totals[2], workspace,
+        workspace / "construct_result.toml")
+    lines = [f"part_id = {toml_string(part_id)}", f"status = {toml_string(status)}",
+             f"passed = {str(passed).lower()}", f"steps_completed = {completed}",
+             f"total_steps = {total}", f"failed_step = {toml_string(failed)}",
+             f"active_revision = {toml_string(active)}",
+             f"stop_reason = {toml_string(reason)}", f"error = {toml_string(error)}",
+             f"input_tokens = {totals[0]}", f"output_tokens = {totals[1]}",
+             f"cost_usd = {totals[2]!r}"]
+    for record in records:
+        lines.extend(["", "[[steps]]"])
+        for key, value in record.__dict__.items():
+            if isinstance(value, bool):
+                text = str(value).lower()
+            elif isinstance(value, (int, float)):
+                text = repr(value)
+            else:
+                text = toml_string(str(value))
+            lines.append(f"{key} = {text}")
+    atomic_write_text(result.result_file, "\n".join(lines) + "\n")
+    return result

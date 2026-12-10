@@ -42,6 +42,7 @@ WORK_DIR_NAME = "tmp/agent"
 
 def main(argv: list[str] | None = None) -> int:
     """Run one build or one check through the active pack."""
+    from aturb.agent.construct_cli import add_construct_parser, run_construct_command
     from aturb.evals.chain_cli import add_eval_chain_parsers
     from aturb.evals.edit_cli import add_eval_edit_parsers
 
@@ -59,6 +60,7 @@ def main(argv: list[str] | None = None) -> int:
     evaluate.add_argument("--results-dir", default=None)
     evaluate.add_argument("--agent", action="store_true")
     add_generate_parser(sub)
+    add_construct_parser(sub)
     add_edit_parsers(sub)
     add_eval_edit_parsers(sub)
     add_eval_chain_parsers(sub)
@@ -78,6 +80,8 @@ def main(argv: list[str] | None = None) -> int:
         cfg = load_config(Path(args.config) if args.config else None)
         if args.command == "generate":
             return run_generate_command(args, cfg, default_packs_root(), _model_client)
+        if args.command == "construct":
+            return run_construct_command(args, cfg, default_packs_root(), _model_client)
         if args.command == "edit":
             return run_edit_command(args, cfg, default_packs_root(), _model_client)
         if args.command == "seed":
