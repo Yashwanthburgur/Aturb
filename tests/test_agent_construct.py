@@ -134,6 +134,23 @@ def test_step_question_stops_cleanly(tmp_path):
     assert result.failed_step == "step_01" and runner.calls == 0
 
 
+def test_step_prompts_do_not_leak_full_requirement(tmp_path):
+    sentinel = "SENTINEL_REQUIREMENT_ONLY_9f3a2b"
+    requirement = f"build a plate {sentinel} with hidden details"
+    client = _Client([PLAN_JSON, GOOD, GOOD, GOOD])
+    result = construct_part(requirement, "part0001", tmp_path / "ws", client,
+                            _Runner(), _settings(), STUB_PACK, render_views=False)
+    assert result.passed
+    step_one_prompt = client.requests[1].prompt
+    step_two_prompt = client.requests[2].prompt
+    assert sentinel not in step_one_prompt
+    assert sentinel not in step_two_prompt
+    assert "build the base" in step_one_prompt
+    assert "add holes" in step_two_prompt
+    assert "Deferred steps (titles only)" in step_one_prompt
+    assert "Deferred (do NOT add them yet)" in step_two_prompt
+
+
 def test_render_views_flag_is_forwarded(tmp_path, monkeypatch):
     seen = []
     monkeypatch.setattr("aturb.agent.generate.render_workspace_views",

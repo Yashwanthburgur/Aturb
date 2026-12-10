@@ -94,7 +94,7 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
     completed = 0
     first = plan.steps[0]
     generated = generate_part(
-        _step_one_requirement(requirement, plan), workspace, client, runner,
+        _step_one_requirement(plan), workspace, client, runner,
         settings, pack, timeout_s, part_id=part_id)
     write_generate_manifest(generated)
     _add(totals, generated.input_tokens,
@@ -112,8 +112,7 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
     for index, step in enumerate(plan.steps[1:], start=1):
         try:
             edited = edit_part(
-                workspace, _step_edit_instruction(
-                    requirement, plan, index), client,
+                workspace, _step_edit_instruction(plan, index), client,
                 runner, settings, pack, timeout_s, require_approval=False)
         except Exception as exc:
             records.append(ConstructStepRecord(
@@ -138,30 +137,30 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
                    "", _active(workspace), "built", "", plan, records, totals)
 
 
-def _step_one_requirement(requirement: str, plan: ConstructionPlan) -> str:
+def _step_one_requirement(plan: ConstructionPlan) -> str:
     first = plan.steps[0]
+    deferred = "; ".join(
+        f"{step.step_id}: {step.title}" for step in plan.steps[1:]) or "none"
     return (f"Build ONLY {first.step_id} now as one valid single solid.\n"
             f"Current step: {first.title}\n{first.instruction}\n"
             f"Verify focus: {first.verify_focus}\n\n"
-            f"Ordered outline (later steps are deferred):\n{_outline(plan)}\n\n"
-            f"Full requirement for dimensional reference:\n{requirement.strip()}")
+            f"Deferred steps (titles only): {deferred}. "
+            f"Do NOT model deferred steps now; build ONLY Step 1 as a clean "
+            f"parametric valid single solid with a clear PARAMS block.")
 
 
-def _step_edit_instruction(requirement: str, plan: ConstructionPlan,
-                           index: int) -> str:
+def _step_edit_instruction(plan: ConstructionPlan, index: int) -> str:
     step = plan.steps[index]
-    completed = ", ".join(item.step_id for item in plan.steps[:index])
-    remaining = ", ".join(
-        item.step_id for item in plan.steps[index + 1:]) or "none"
+    completed = "; ".join(
+        f"{item.step_id}: {item.title}" for item in plan.steps[:index]) or "none"
+    remaining = "; ".join(
+        f"{item.step_id}: {item.title}"
+        for item in plan.steps[index + 1:]) or "none"
     return (f"Apply ONLY {step.step_id}: {step.title}\n{step.instruction}\n"
             f"Verify focus: {step.verify_focus}\n"
-            f"Preserve all previously verified geometry. Completed: {completed}. "
-            f"Deferred: {remaining}.\n\n"
-            f"Full requirement for dimensional reference:\n{requirement.strip()}")
-
-
-def _outline(plan: ConstructionPlan) -> str:
-    return "\n".join(f"- {step.step_id}: {step.title}" for step in plan.steps)
+            f"Preserve all previously verified geometry and unrelated PARAMS. "
+            f"Completed: {completed}. "
+            f"Deferred (do NOT add them yet): {remaining}.")
 
 
 def _record(step: ConstructionStep, generated, settings: dict, workspace: Path,
