@@ -49,6 +49,7 @@ DEFAULTS: dict[str, object] = {
     "reasoning_effort": "",  # starting default
     "image_token_estimate": 1500,  # starting default
     "render_views": True,  # starting default
+    "stream": True,  # starting default
 }
 
 LOOP_LIMITS = (
@@ -74,6 +75,7 @@ def agent_settings(cfg: dict) -> dict:
             settings[key] = section[key]
     _validate_loop_limits(settings)
     _validate_request_timeout(settings)
+    _validate_stream(settings)
     settings["reasoning_effort"] = _reasoning_effort(
         settings["reasoning_effort"])
     return settings
@@ -100,6 +102,13 @@ def _validate_request_timeout(settings: dict) -> None:
     if value <= 0:
         raise AgentError(
             "the agent setting 'request_timeout_s' must be greater than 0")
+
+
+def _validate_stream(settings: dict) -> None:
+    """Require a boolean stream flag."""
+    value = settings["stream"]
+    if not isinstance(value, bool):
+        raise AgentError("the agent setting 'stream' must be a boolean")
 
 
 def _reasoning_effort(value: object) -> str:
@@ -133,6 +142,7 @@ VISION_KEYS = (
     "max_output_tokens",
     "max_cost_usd",
     "request_timeout_s",
+    "stream",
 )
 
 

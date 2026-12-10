@@ -35,6 +35,11 @@ request_timeout_s = 300.0               # starting default
 # "high" or "none". Leave it empty and the request carries no reasoning
 # effort at all, which is exactly the request that was sent before.
 reasoning_effort = ""                   # starting default
+# Stream the response as server-sent events and enforce a hard wall-clock
+# deadline across the whole stream, so a trickling stream fails fast with a
+# diagnostic instead of hanging silently. Set to false to use the plain
+# non-streaming request.
+stream = true                           # starting default
 # Render the built part to <workspace>/renders/ after a verified build and
 # record the views in the manifest. Set to false to skip rendering.
 render_views = true                     # starting default

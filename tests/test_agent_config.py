@@ -32,6 +32,7 @@ DEFAULTS = {
     "reasoning_effort": "",
     "image_token_estimate": 1500,
     "render_views": True,
+    "stream": True,
 }
 
 OVERRIDES = {
@@ -53,6 +54,7 @@ OVERRIDES = {
     "reasoning_effort": "high",
     "image_token_estimate": 2500,
     "render_views": False,
+    "stream": False,
 }
 
 KEY = "secret-key-must-not-be-logged"
@@ -182,6 +184,13 @@ def test_request_timeout_must_be_a_positive_number(value):
     """The HTTP request timeout is numeric and strictly positive."""
     with pytest.raises(AgentError):
         agent_settings({"agent": {"request_timeout_s": value}})
+
+
+@pytest.mark.parametrize("value", [1, 0, "true", "yes", [True], {"stream": True}])
+def test_stream_must_be_a_boolean(value):
+    """The stream flag is a boolean and nothing else."""
+    with pytest.raises(AgentError):
+        agent_settings({"agent": {"stream": value}})
 
 
 def test_the_reasoning_effort_is_optional():
