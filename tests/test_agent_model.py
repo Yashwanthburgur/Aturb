@@ -256,7 +256,7 @@ def test_the_reasoning_effort_reaches_the_request_body(monkeypatch, effort, expe
     monkeypatch.setenv("ATURB_AGENT_API_KEY", API_KEY)
     transport = _FakeTransport(_answer())
     monkeypatch.setattr("aturb.agent.model.http_transport", transport)
-    settings = _settings(reasoning_effort=effort)
+    settings = _settings(reasoning_effort=effort, stream=False)
 
     client = _model_client(settings)
     client.complete(_request())

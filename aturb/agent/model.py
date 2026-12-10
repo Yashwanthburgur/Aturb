@@ -1,11 +1,14 @@
 """The model client: one request in, one response out.
 
 The client makes the call recorded in
-[`docs/api_notes/model.md`](../../docs/api_notes/model.md): a non-streaming
-Chat Completions request, and a response that carries the generated text and
-the two token counts. It reads only the fields that note records, retries
-transient transport failures inside one call, and never puts the API key in an
-error message.
+[`docs/api_notes/model.md`](../../docs/api_notes/model.md): a Chat Completions
+request, and a response that carries the generated text and the two token
+counts. It reads only the fields that note records, retries transient
+transport failures inside one call, and never puts the API key in an error
+message. When the configuration enables streaming, the request asks for a
+server-sent-events stream and the response is assembled from the chunks under
+a hard wall-clock deadline, so a trickling stream fails fast with a
+diagnostic instead of hanging silently.
 
 The reasoning effort is the one optional field of the request body. It is sent
 only when the configuration names one, so a request without one is exactly the
@@ -26,6 +29,7 @@ from typing import Any, Callable
 
 from aturb.agent.http_retry import MAX_HTTP_RETRIES
 from aturb.agent.http_retry import request_with_retries as _request_with_retries
+from aturb.agent.http_stream import read_sse_response
 from aturb.agent.types import AgentError, ModelRequest, ModelResponse
 
 CHAT_COMPLETIONS_PATH = "/chat/completions"
@@ -90,6 +94,27 @@ def http_transport(
         return response.read().decode("utf-8", errors="replace")
 
 
+def http_stream_transport(
+    url: str,
+    body: dict[str, Any],
+    headers: dict[str, str],
+    timeout: float,
+) -> str:
+    """Send one streaming request and return the assembled response as JSON.
+
+    The response is read as server-sent events with a hard wall-clock
+    deadline of ``timeout`` seconds across the whole stream. A non-SSE
+    response is read whole and returned as-is, so a provider that ignores
+    ``stream=true`` still parses cleanly.
+    """
+    data = json.dumps(body).encode("utf-8")
+    request = urllib.request.Request(
+        url, data=data, method="POST", headers=headers)
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        payload = read_sse_response(response, timeout)
+    return json.dumps(payload)
+
+
 class HttpModelClient:
     """A client that turns one model request into one model response.
 
@@ -111,13 +136,20 @@ class HttpModelClient:
         reasoning_effort: str = "",  # starting default
         max_retries: int = MAX_HTTP_RETRIES,
         sleep_fn: Callable[[float], None] = time.sleep,
+        stream: bool = False,
     ) -> None:
         """Take the configuration of the call and the transport that makes it."""
         self.base_url = base_url
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
-        self.transport: Transport = transport if transport is not None else http_transport
+        self.stream = bool(stream)
+        if transport is not None:
+            self.transport: Transport = transport
+        elif self.stream:
+            self.transport = http_stream_transport
+        else:
+            self.transport = http_transport
         self.endpoint = endpoint
         self.provider = provider
         self.reasoning_effort = reasoning_effort
@@ -149,6 +181,7 @@ class HttpModelClient:
             transport=transport,
             provider=str(settings["provider"]),
             reasoning_effort=str(settings.get("reasoning_effort", "")),
+            stream=bool(settings.get("stream", False)),
         )
 
     def complete(self, request: ModelRequest) -> ModelResponse:
@@ -158,7 +191,7 @@ class HttpModelClient:
         headers = {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
-            "Accept": "application/json",
+            "Accept": "text/event-stream" if self.stream else "application/json",
         }
         try:
             try:
@@ -172,10 +205,12 @@ class HttpModelClient:
                 self._safe(
                     f"{self._label()} request failed with HTTP status {exc.code}: {exc.reason}")
             ) from None
-        except TimeoutError:
+        except TimeoutError as exc:
+            detail = str(exc).strip()
+            suffix = f": {detail}" if detail else ""
             raise AgentError(
                 self._safe(
-                    f"{self._label()} request timed out after {self.timeout} s")
+                    f"{self._label()} request timed out after {self.timeout} s{suffix}")
             ) from None
         except urllib.error.URLError as exc:
             raise AgentError(
@@ -203,8 +238,10 @@ class HttpModelClient:
             "model": request.model or self.model,
             "messages": [{"role": "user", "content": self._user_content(request)}],
             "max_tokens": request.max_output_tokens,
-            "stream": False,
+            "stream": self.stream,
         }
+        if self.stream:
+            body["stream_options"] = {"include_usage": True}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
         return body
