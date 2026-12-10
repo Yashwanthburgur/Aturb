@@ -19,6 +19,7 @@ from typing import cast
 from urllib.parse import unquote, urlsplit
 
 from clients.viewer import assembly_edit_api, routes
+from clients.viewer.construct_api import ConstructHandler
 from clients.viewer.edit_api import (
     EditHandler,
     RollbackHandler,
@@ -305,7 +306,8 @@ class ViewerServer(ThreadingHTTPServer):
                  generate_handler: GenerateHandler | None = None,
                  edit_handler: EditHandler | None = None,
                  rollback_handler: RollbackHandler | None = None,
-                 assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None):
+                 assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
+                 construct_handler: ConstructHandler | None = None):
         """Bind the server to the loopback address."""
         self.workspace = workspace
         self.static_dir = Path(
@@ -316,6 +318,7 @@ class ViewerServer(ThreadingHTTPServer):
         self.approve_handler = service_method(edit_handler, "approve")
         self.reject_handler = service_method(edit_handler, "reject")
         self.assembly_edit_service = assembly_edit_service
+        self.construct_handler = construct_handler
         super().__init__((_check_loopback(host), port), ViewerHandler)
 
     @property
@@ -343,6 +346,7 @@ def create_server(
     edit_handler: EditHandler | None = None,
     rollback_handler: RollbackHandler | None = None,
     assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
+    construct_handler: ConstructHandler | None = None,
 ) -> ViewerServer:
     """Bind the viewer server to the loopback address and return it.
 
@@ -353,7 +357,8 @@ def create_server(
         raise ValueError(
             f"the port must be between 0 and {MAX_PORT}, got {chosen}")
     return ViewerServer(workspace, chosen, static_dir, host, generate_handler,
-                        edit_handler, rollback_handler, assembly_edit_service)
+                        edit_handler, rollback_handler, assembly_edit_service,
+                        construct_handler)
 
 
 def serve_in_thread(server: ViewerServer) -> threading.Thread:

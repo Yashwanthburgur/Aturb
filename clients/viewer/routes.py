@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Callable, cast
 
 from clients.viewer import assembly_edit_api
 from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
+from clients.viewer.construct_api import read_construct_request, run_construct
 from clients.viewer.edit_api import (
     read_approval_revision,
     read_edit_instruction,
@@ -46,6 +47,7 @@ PENDING_RENDER_PREFIX = "/api/pending/renders/"
 GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
+CONSTRUCT_PATH = "/api/construct"
 ROLLBACK_PATH = "/api/rollback"
 APPROVE_PATH = "/api/approve"
 REJECT_PATH = "/api/reject"
@@ -193,6 +195,15 @@ def _post_edit(handler: ViewerHandler) -> None:
     _finish_outcome(handler, outcome)
 
 
+def _post_construct(handler: ViewerHandler) -> None:
+    options = read_construct_request(
+        handler.headers, handler.rfile, handler.viewer.bound_port,
+        handler.viewer.construct_handler)
+    outcome = run_construct(
+        handler.viewer.construct_handler, handler.viewer.workspace, options)
+    _finish_outcome(handler, outcome)
+
+
 def _post_rollback(handler: ViewerHandler) -> None:
     outcome = _revision_outcome(
         handler, read_rollback_revision, run_rollback,
@@ -236,6 +247,7 @@ def _post_assembly_rollback(handler: ViewerHandler) -> None:
 POST_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     GENERATE_PATH: _post_generate,
     EDIT_PATH: _post_edit,
+    CONSTRUCT_PATH: _post_construct,
     ROLLBACK_PATH: _post_rollback,
     APPROVE_PATH: _post_approve,
     REJECT_PATH: _post_reject,
