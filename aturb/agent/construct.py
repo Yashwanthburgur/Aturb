@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -196,10 +197,26 @@ def _add(totals: list, input_tokens: int, output_tokens: int, cost: float) -> No
     totals[2] += cost
 
 
+def _sync_workspace(workspace: Path) -> None:
+    """Mirror the active verified revision at the workspace root for scoring."""
+    try:
+        revision = active_revision_dir(workspace)
+    except Exception:
+        return
+    shutil.copy2(revision / MANIFEST_FILE_NAME, workspace / MANIFEST_FILE_NAME)
+    for name in ("project", "renders"):
+        source = revision / name
+        target = workspace / name
+        shutil.rmtree(target, ignore_errors=True)
+        if source.is_dir():
+            shutil.copytree(source, target)
+
+
 def _finish(part_id: str, workspace: Path, status: str, passed: bool,
             completed: int, total: int, failed: str, active: str, reason: str,
             error: str, plan: ConstructionPlan | None,
             records: list[ConstructStepRecord], totals: list) -> ConstructResult:
+    _sync_workspace(workspace)
     result = ConstructResult(
         part_id, status, passed, completed, total, failed, active, reason, error,
         plan, tuple(records), totals[0], totals[1], totals[2], workspace,

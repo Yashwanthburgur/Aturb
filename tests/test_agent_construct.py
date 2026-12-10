@@ -74,6 +74,13 @@ def test_happy_path_three_steps(tmp_path):
         "r0001", "r0002", "r0003"]
     assert all(step.output_tokens_ratio == 50 / 8000 for step in result.steps)
     assert all(step.source_lines == 3 for step in result.steps)
+    root_manifest = tomllib.loads(
+        (tmp_path / "ws" / "result.toml").read_text())
+    active_dir = tmp_path / "ws" / "revisions" / "r0003"
+    active_manifest = tomllib.loads((active_dir / "result.toml").read_text())
+    assert root_manifest["prompt_version"] == active_manifest["prompt_version"]
+    assert (tmp_path / "ws" / root_manifest["step_file"]).read_bytes() == (
+        active_dir / active_manifest["step_file"]).read_bytes()
 
 
 def test_mid_build_failure_preserves_last_verified_revision(tmp_path):
