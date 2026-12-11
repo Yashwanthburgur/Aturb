@@ -10,11 +10,14 @@ the part file, so the part file can use it without an import (T6.05, mechanism A
 import importlib.util
 import json
 import os
+import sys
 import traceback
 
 import FreeCAD as App
 
 PACK_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if PACK_DIR not in sys.path:
+    sys.path.insert(0, PACK_DIR)
 STATE_MODULE = os.path.join(PACK_DIR, "harness", "fc_state.py")
 HELPER_MODULE = os.path.join(PACK_DIR, "helper", "select.py")
 HELPER_NAME = "helper"

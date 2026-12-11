@@ -13,9 +13,9 @@ between you and the pack.
 - The document is given to you. Do not create another one, do not save it and
   do not export a STEP file: the runner saves the document (T1.16) and exports
   the STEP file (T1.17).
-- The only imports you may use are `FreeCAD`, `Part`, `PartDesign`, `Sketcher`
-  and `math`. You may not read or write files, and you may not use `open`,
-  `exec`, `eval`, `compile` or `__import__`.
+- The only imports you may use are `FreeCAD`, `Part`, `PartDesign`, `Sketcher`,
+  `math` and `sheetmetal`. You may not read or write files, and you may not use
+  `open`, `exec`, `eval`, `compile` or `__import__`.
 - All lengths are in millimetres.
 - Put the dimensions of the part in named constants at the top of the file.
 
@@ -25,39 +25,39 @@ Every call below was executed and recorded in
 [`docs/api_notes/freecad.md`](../../../docs/api_notes/freecad.md). The task ID
 is the row that verified it.
 
-| Call                                                                              | Purpose                               | Verified in task |
-| --------------------------------------------------------------------------------- | ------------------------------------- | ---------------- |
-| `doc.addObject("Part::Box", "Box")`                                               | Add a primitive to the document       | T1.16            |
-| `doc.recompute()`                                                                 | Recompute the document after a change | T1.16            |
-| `body.newObject("PartDesign::Body", "Body")`                                      | Create a PartDesign Body              | T1.20            |
-| `sk.addGeometry(Part.LineSegment(p1, p2), False)`                                 | Add a line to a sketch                | T1.20            |
-| `body.newObject("PartDesign::Pad", "Pad")`                                        | Create a Pad feature                  | T1.20            |
-| `pad.Profile = sketch`                                                            | Set the profile of a Pad              | T1.20            |
-| `pad.Length = value`                                                              | Set the length of a Pad               | T1.20            |
-| `body.newObject("Sketcher::SketchObject", name)`                                  | Create a sketch inside a Body         | T1.21            |
-| `sk.Placement = App.Placement(App.Vector(x, y, z), App.Rotation())`               | Place a sketch                        | T1.21            |
-| `sk.addGeometry(Part.Circle(center, normal, radius), False)`                      | Add a circle to a sketch              | T1.21            |
-| `body.newObject("PartDesign::Pocket", "Holes")`                                   | Create a Pocket feature               | T1.21            |
-| `pocket.Profile = sketch`                                                         | Set the profile of a Pocket           | T1.21            |
-| `pocket.Type = "ThroughAll"`                                                      | Cut through the whole material        | T1.21            |
-| `obj.isValid()`                                                                   | Check that a feature is valid         | T1.23            |
-| `body.Tip`                                                                        | Reach the last feature of a Body      | T1.25            |
-| `obj.Shape.Edges`                                                                 | Enumerate the edges of a solid        | T1.25            |
-| `body.newObject("PartDesign::Fillet", "Fillet")`                                  | Create a fillet                       | T1.25            |
-| `fillet.Base = (feature, names)`                                                  | Choose the edges to fillet            | T1.25            |
-| `fillet.Radius = value`                                                           | Set the radius of a fillet            | T1.25            |
-| `body.newObject("PartDesign::Pocket", "Holes")` with `pocket.Type = "ThroughAll"` | Cut through-holes                     | T1.26            |
-| `pocket.Type = "Length"` and `pocket.Length = value`                              | Cut a blind pocket that leaves a floor | T10.01           |
-| `body.newObject("PartDesign::Pad", "Boss")` a second time in the same Body        | Add a boss on top of the first pad    | T10.01           |
-| `sk.Placement = App.Placement(App.Vector(0, 0, 0), App.Rotation(App.Vector(1, 0, 0), 90))` | Put a sketch on the XZ plane          | T10.01           |
-| `pad.Midplane = True`                                                             | Extrude equally to both sides of the sketch plane | T10.01           |
-| `body.newObject("PartDesign::Chamfer", "Chamfer")`                                | Create a chamfer                      | T10.01           |
-| `chamfer.Base = (feature, names)`                                                 | Choose the edges to chamfer           | T10.01           |
-| `chamfer.Size = value`                                                            | Set the size of a chamfer             | T10.01           |
-| `body.newObject("PartDesign::Revolution", "Revolution")`                          | Create a revolution                   | T10.01           |
-| `revolution.Profile = sketch`                                                     | Set the profile of a revolution       | T10.01           |
-| `revolution.ReferenceAxis = (sketch, ["V_Axis"])`                                 | Revolve around the vertical axis of the sketch | T10.01           |
-| `revolution.Angle = 360.0`                                                        | Revolve the whole way round           | T10.01           |
+| Call                                                                                       | Purpose                                           | Verified in task |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ---------------- |
+| `doc.addObject("Part::Box", "Box")`                                                        | Add a primitive to the document                   | T1.16            |
+| `doc.recompute()`                                                                          | Recompute the document after a change             | T1.16            |
+| `body.newObject("PartDesign::Body", "Body")`                                               | Create a PartDesign Body                          | T1.20            |
+| `sk.addGeometry(Part.LineSegment(p1, p2), False)`                                          | Add a line to a sketch                            | T1.20            |
+| `body.newObject("PartDesign::Pad", "Pad")`                                                 | Create a Pad feature                              | T1.20            |
+| `pad.Profile = sketch`                                                                     | Set the profile of a Pad                          | T1.20            |
+| `pad.Length = value`                                                                       | Set the length of a Pad                           | T1.20            |
+| `body.newObject("Sketcher::SketchObject", name)`                                           | Create a sketch inside a Body                     | T1.21            |
+| `sk.Placement = App.Placement(App.Vector(x, y, z), App.Rotation())`                        | Place a sketch                                    | T1.21            |
+| `sk.addGeometry(Part.Circle(center, normal, radius), False)`                               | Add a circle to a sketch                          | T1.21            |
+| `body.newObject("PartDesign::Pocket", "Holes")`                                            | Create a Pocket feature                           | T1.21            |
+| `pocket.Profile = sketch`                                                                  | Set the profile of a Pocket                       | T1.21            |
+| `pocket.Type = "ThroughAll"`                                                               | Cut through the whole material                    | T1.21            |
+| `obj.isValid()`                                                                            | Check that a feature is valid                     | T1.23            |
+| `body.Tip`                                                                                 | Reach the last feature of a Body                  | T1.25            |
+| `obj.Shape.Edges`                                                                          | Enumerate the edges of a solid                    | T1.25            |
+| `body.newObject("PartDesign::Fillet", "Fillet")`                                           | Create a fillet                                   | T1.25            |
+| `fillet.Base = (feature, names)`                                                           | Choose the edges to fillet                        | T1.25            |
+| `fillet.Radius = value`                                                                    | Set the radius of a fillet                        | T1.25            |
+| `body.newObject("PartDesign::Pocket", "Holes")` with `pocket.Type = "ThroughAll"`          | Cut through-holes                                 | T1.26            |
+| `pocket.Type = "Length"` and `pocket.Length = value`                                       | Cut a blind pocket that leaves a floor            | T10.01           |
+| `body.newObject("PartDesign::Pad", "Boss")` a second time in the same Body                 | Add a boss on top of the first pad                | T10.01           |
+| `sk.Placement = App.Placement(App.Vector(0, 0, 0), App.Rotation(App.Vector(1, 0, 0), 90))` | Put a sketch on the XZ plane                      | T10.01           |
+| `pad.Midplane = True`                                                                      | Extrude equally to both sides of the sketch plane | T10.01           |
+| `body.newObject("PartDesign::Chamfer", "Chamfer")`                                         | Create a chamfer                                  | T10.01           |
+| `chamfer.Base = (feature, names)`                                                          | Choose the edges to chamfer                       | T10.01           |
+| `chamfer.Size = value`                                                                     | Set the size of a chamfer                         | T10.01           |
+| `body.newObject("PartDesign::Revolution", "Revolution")`                                   | Create a revolution                               | T10.01           |
+| `revolution.Profile = sketch`                                                              | Set the profile of a revolution                   | T10.01           |
+| `revolution.ReferenceAxis = (sketch, ["V_Axis"])`                                          | Revolve around the vertical axis of the sketch    | T10.01           |
+| `revolution.Angle = 360.0`                                                                 | Revolve the whole way round                       | T10.01           |
 
 Use `PartDesign::Pocket` for through-holes. `PartDesign::Hole` does not cut
 material in headless FreeCAD 1.0.1 (T1.26).
@@ -128,6 +128,35 @@ fillet.Radius = FILLET_RADIUS_MM
 `LENGTH_MM`, `WIDTH_MM` and `FILLET_RADIUS_MM` are your own constants, and
 `pad` is the feature whose shape you selected on.
 
+## Sheet-Metal Modeling
+
+For bent sheet-metal brackets, U-channels, L-brackets, trays and enclosures,
+ALWAYS prefer native `sheetmetal.make_base_plate`,
+`sheetmetal.find_edge_by_midpoint` and `sheetmetal.add_flange` over hand-built
+tangent-arc offset sketch profiles. The base spans exactly `[0, L] x [0, W] x
+[0, t]`; its top X-end edge midpoints are `(0, W/2, t)` and `(L, W/2, t)`.
+Select on the latest object before every bend. With `invert=False`, those edges
+bend upward. `length_mm` is the Outer Sharp flange length, including the bend
+region; `radius_mm` is the inner bend radius.
+
+```python
+import sheetmetal
+# --- PARAMS ---
+LENGTH_MM, WIDTH_MM, THICKNESS_MM = 80.0, 40.0, 2.0
+FLANGE_MM = 25.0
+BEND_RADIUS_MM = 2.0
+# --- END PARAMS ---
+def build(doc):
+    base = sheetmetal.make_base_plate(doc, LENGTH_MM, WIDTH_MM, THICKNESS_MM)
+    edge = sheetmetal.find_edge_by_midpoint(base, (LENGTH_MM, WIDTH_MM / 2, THICKNESS_MM))
+    bend = sheetmetal.add_flange(doc, base, edge, FLANGE_MM, radius_mm=BEND_RADIUS_MM)
+    return bend
+```
+
+For base holes, cut `Part::Cylinder` tools with `Part::Cut` before adding the
+flanges, then select the bend edges on the final cut solid. Do not apply a
+PartDesign pocket to a completed native bend chain.
+
 ## Multi-feature parts
 
 One Body holds the whole part. Build the features in the order the material
@@ -147,12 +176,12 @@ appears: the base first, then what stands on it, then what is cut out of it.
   `chamfer.Base` and set `chamfer.Size`.
 - **Revolved shaft.** Draw a closed half-profile on one side of the axis
   (`r >= 0`, never crossing it), set `revolution.ReferenceAxis =
-  (sketch, ["V_Axis"])` and `revolution.Angle = 360.0`.
+(sketch, ["V_Axis"])` and `revolution.Angle = 360.0`.
 - **Triangular gusset rib.** Sketch the triangle on the XZ plane and pad it
   with `pad.Midplane = True`. A rib that only touches the wall and the base
   flush still fuses into one solid (T11.01).
 - **Stepped bore.** Cut the wide blind counterbore with `pocket.Type =
-  "Length"` and the narrow through-bore with `pocket.Type = "ThroughAll"`,
+"Length"` and the narrow through-bore with `pocket.Type = "ThroughAll"`,
   both from the same top face. Either order gives the same solid (T11.01).
 - **Bolt circle.** Put the hole centres on a pitch circle with `math.cos` and
   `math.sin` of `2 * pi * index / count`, and cut them all with one

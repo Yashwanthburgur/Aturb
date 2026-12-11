@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ast
 
-ALLOWED_IMPORTS = {"FreeCAD", "Part", "PartDesign", "Sketcher", "math"}
+ALLOWED_IMPORTS = {"FreeCAD", "Part",
+                   "PartDesign", "Sketcher", "math", "sheetmetal"}
 BANNED_CALLS = {
     "open", "exec", "eval", "compile", "__import__", "input", "globals",
     "locals", "vars", "getattr", "setattr", "delattr", "breakpoint",
