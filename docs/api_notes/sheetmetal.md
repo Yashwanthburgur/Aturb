@@ -61,6 +61,37 @@ For the unfold object (`SMUnfold` in `SheetMetalUnfoldCmd.py`), the manual
 K-factor property is `KFactor` and the standard selector is
 `KFactorStandard = "ansi"`.
 
+## Explicit wall bends and chained flanges
+
+The headless wall-bend proxy was executed with a `Part::Box` base and a
+geometrically selected edge, with no GUI selection:
+
+```python
+from SheetMetalCmd import SMBendWall
+bend = doc.addObject("Part::FeaturePython", "Bend")
+SMBendWall(bend, base, [edge_name])
+bend.LengthSpec = "Outer Sharp"
+bend.length = 25.0
+bend.angle = 90.0
+bend.radius = 2.0
+bend.invert = False
+doc.recompute()
+```
+
+For a base spanning `[0, L] x [0, W] x [0, t]`, the top X-end edge midpoints
+are `(0, W/2, t)` and `(L, W/2, t)`. With `invert = False`, both produce upward
+walls. Outer Sharp length includes the bend region. For `n` chained 90-degree
+bends along X with equal `R` and `t`, the verified blank length is:
+
+```text
+L + sum(outer_sharp_flange_lengths) - n * (R + t) + n * bend_allowance
+```
+
+This held to floating-point precision for one, two, and three bends. A third
+outward lip chained to the left wall also unfolded when attached to its outer
+top edge. Two `Part::Cut` through-holes made before the bends survived native
+V1 unfolding and DXF export.
+
 ## Unfold and DXF calls
 
 The unfold reference is the largest top base face (observed as `Face3` for
