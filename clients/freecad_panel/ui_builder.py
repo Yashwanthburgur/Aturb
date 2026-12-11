@@ -6,6 +6,8 @@ readable; every widget is created here and wired to the panel's slots.
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide import QtCore, QtWidgets
 
 from clients.freecad_panel.cards import (
@@ -22,6 +24,29 @@ from clients.freecad_panel.theme import (
     WELCOME_HINT,
     WELCOME_TITLE,
 )
+
+
+def save_dxf_with_dialog(parent, data: bytes, filename: str) -> bool:
+    """Prompt for a save path and write the DXF bytes; return True on save."""
+    path, _ = QtWidgets.QFileDialog.getSaveFileName(
+        parent, "Save flat DXF", filename, "DXF Files (*.dxf)")
+    if not path:
+        return False
+    Path(path).write_bytes(data)
+    return True
+
+
+def export_dxf(panel) -> None:
+    """Fetch the flat-pattern DXF on a worker and prompt to save it."""
+    if panel._client is None:
+        return
+
+    def work():
+        return panel._client.fetch_flat_pattern_dxf()
+
+    def on_ok(result):
+        save_dxf_with_dialog(panel, result[0], result[1])
+    panel._run_async(work, on_ok)
 
 
 def build_panel_ui(panel, default_port: int) -> None:
@@ -109,6 +134,20 @@ def build_panel_ui(panel, default_port: int) -> None:
     panel._feed_scroll.setWidget(container)
     layout.addWidget(panel._feed_scroll, 1)
 
+    flat_bar = make_frame("AturbFlatPatternBar")
+    flat_row = QtWidgets.QHBoxLayout(flat_bar)
+    flat_row.setContentsMargins(10, 6, 10, 6)
+    flat_row.setSpacing(8)
+    panel._flat_pattern_label = make_label(
+        "", "AturbFlatPatternLabel", wrap=True)
+    flat_row.addWidget(panel._flat_pattern_label, 1)
+    panel._export_dxf_btn = make_button(
+        "Export DXF", "AturbExportDxfBtn", panel._on_export_dxf)
+    flat_row.addWidget(panel._export_dxf_btn)
+    flat_bar.setVisible(False)
+    panel._flat_pattern_bar = flat_bar
+    layout.addWidget(flat_bar)
+
     bar = make_frame("AturbReviewBar")
     row = QtWidgets.QHBoxLayout(bar)
     row.setContentsMargins(10, 6, 10, 6)
@@ -130,6 +169,10 @@ def build_panel_ui(panel, default_port: int) -> None:
     row = QtWidgets.QHBoxLayout(bar)
     row.setContentsMargins(10, 8, 10, 8)
     row.setSpacing(8)
+    panel._mode_combo = QtWidgets.QComboBox()
+    panel._mode_combo.setObjectName("AturbModeCombo")
+    panel._mode_combo.addItems(["Generate", "Edit", "Construct"])
+    row.addWidget(panel._mode_combo)
     panel._prompt = PromptEdit()
     panel._prompt.setObjectName("AturbPromptInput")
     panel._prompt.setPlaceholderText(PROMPT_PLACEHOLDER)
