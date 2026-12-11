@@ -12,10 +12,14 @@
   var EDGE_COLOR = [0.16, 0.18, 0.21];
   var BOX_COLOR = [0.35, 0.42, 0.52];
   var LIGHT = [0.42, 0.76, 0.5];
-  var SOLID_VERTEX = "attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uProjection; uniform mat4 uView; varying vec3 vNormal; void main() { vNormal = aNormal; gl_Position = uProjection * uView * vec4(aPosition, 1.0); }";
-  var SOLID_FRAGMENT = "precision mediump float; varying vec3 vNormal; uniform vec3 uLight; uniform vec3 uColor; void main() { vec3 n = normalize(vNormal); if (!gl_FrontFacing) { n = -n; } float shade = 0.3 + 0.7 * max(dot(n, normalize(uLight)), 0.0); gl_FragColor = vec4(uColor * shade, 1.0); }";
-  var LINE_VERTEX = "attribute vec3 aPosition; attribute vec3 aColor; uniform mat4 uProjection; uniform mat4 uView; varying vec3 vColor; void main() { vColor = aColor; gl_Position = uProjection * uView * vec4(aPosition, 1.0); }";
-  var LINE_FRAGMENT = "precision mediump float; varying vec3 vColor; uniform float uAlpha; void main() { gl_FragColor = vec4(vColor, uAlpha); }";
+  var SOLID_VERTEX =
+    "attribute vec3 aPosition; attribute vec3 aNormal; uniform mat4 uProjection; uniform mat4 uView; varying vec3 vNormal; void main() { vNormal = aNormal; gl_Position = uProjection * uView * vec4(aPosition, 1.0); }";
+  var SOLID_FRAGMENT =
+    "precision mediump float; varying vec3 vNormal; uniform vec3 uLight; uniform vec3 uColor; void main() { vec3 n = normalize(vNormal); if (!gl_FrontFacing) { n = -n; } float shade = 0.3 + 0.7 * max(dot(n, normalize(uLight)), 0.0); gl_FragColor = vec4(uColor * shade, 1.0); }";
+  var LINE_VERTEX =
+    "attribute vec3 aPosition; attribute vec3 aColor; uniform mat4 uProjection; uniform mat4 uView; varying vec3 vColor; void main() { vColor = aColor; gl_Position = uProjection * uView * vec4(aPosition, 1.0); }";
+  var LINE_FRAGMENT =
+    "precision mediump float; varying vec3 vColor; uniform float uAlpha; void main() { gl_FragColor = vec4(vColor, uAlpha); }";
   var canvas = null;
   var gl = null;
   var solidProgram = null;
@@ -39,22 +43,36 @@
   var pendingMessage = null;
   var projection = null;
   var view = null;
-  function byId(id) { return document.getElementById(id); }
+  function byId(id) {
+    return document.getElementById(id);
+  }
   function showOverlay(title, detail) {
     var overlay = byId("viewport-overlay");
-    if (byId("overlay-title")) { byId("overlay-title").textContent = title; }
-    if (byId("overlay-detail")) { byId("overlay-detail").textContent = detail; }
-    if (overlay) { overlay.hidden = false; }
+    if (byId("overlay-title")) {
+      byId("overlay-title").textContent = title;
+    }
+    if (byId("overlay-detail")) {
+      byId("overlay-detail").textContent = detail;
+    }
+    if (overlay) {
+      overlay.hidden = false;
+    }
   }
   function hideOverlay() {
     var overlay = byId("viewport-overlay");
-    if (overlay) { overlay.hidden = true; }
+    if (overlay) {
+      overlay.hidden = true;
+    }
   }
   function compile(type, source) {
     var shader = gl.createShader(type);
     gl.shaderSource(shader, source);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) { throw new Error("the shader did not compile: " + gl.getShaderInfoLog(shader)); }
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+      throw new Error(
+        "the shader did not compile: " + gl.getShaderInfoLog(shader),
+      );
+    }
     return shader;
   }
   function makeProgram(vertex, fragment) {
@@ -62,10 +80,28 @@
     gl.attachShader(program, compile(gl.VERTEX_SHADER, vertex));
     gl.attachShader(program, compile(gl.FRAGMENT_SHADER, fragment));
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) { throw new Error("the program did not link: " + gl.getProgramInfoLog(program)); }
-    var loc = function (name) { return gl.getAttribLocation(program, name); };
-    var uni = function (name) { return gl.getUniformLocation(program, name); };
-    return { program: program, position: loc("aPosition"), normal: loc("aNormal"), color: loc("aColor"), projection: uni("uProjection"), view: uni("uView"), light: uni("uLight"), fill: uni("uColor"), alpha: uni("uAlpha") };
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      throw new Error(
+        "the program did not link: " + gl.getProgramInfoLog(program),
+      );
+    }
+    var loc = function (name) {
+      return gl.getAttribLocation(program, name);
+    };
+    var uni = function (name) {
+      return gl.getUniformLocation(program, name);
+    };
+    return {
+      program: program,
+      position: loc("aPosition"),
+      normal: loc("aNormal"),
+      color: loc("aColor"),
+      projection: uni("uProjection"),
+      view: uni("uView"),
+      light: uni("uLight"),
+      fill: uni("uColor"),
+      alpha: uni("uAlpha"),
+    };
   }
   function buffer(data) {
     var target = gl.createBuffer();
@@ -75,11 +111,17 @@
   }
   function colorBuffer(count, color) {
     var data = new Float32Array(count * 3);
-    for (var i = 0; i < count; i++) { data[i * 3] = color[0]; data[i * 3 + 1] = color[1]; data[i * 3 + 2] = color[2]; }
+    for (var i = 0; i < count; i++) {
+      data[i * 3] = color[0];
+      data[i * 3 + 1] = color[1];
+      data[i * 3 + 2] = color[2];
+    }
     return buffer(data);
   }
   function bindAttribute(location, target) {
-    if (location === null || location < 0 || !target) { return; }
+    if (location === null || location < 0 || !target) {
+      return;
+    }
     gl.bindBuffer(gl.ARRAY_BUFFER, target);
     gl.vertexAttribPointer(location, 3, gl.FLOAT, false, 0, 0);
     gl.enableVertexAttribArray(location);
@@ -88,10 +130,15 @@
     var ratio = global.devicePixelRatio || 1;
     var width = Math.max(1, Math.round(canvas.clientWidth * ratio));
     var height = Math.max(1, Math.round(canvas.clientHeight * ratio));
-    if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
+    if (canvas.width !== width || canvas.height !== height) {
+      canvas.width = width;
+      canvas.height = height;
+    }
   }
   function drawLines(target, alpha) {
-    if (!target.position || target.count === 0) { return; }
+    if (!target.position || target.count === 0) {
+      return;
+    }
     gl.useProgram(lineProgram.program);
     gl.uniformMatrix4fv(lineProgram.projection, false, projection);
     gl.uniformMatrix4fv(lineProgram.view, false, view);
@@ -102,46 +149,80 @@
   }
   function render() {
     frameNeeded = false;
-    if (!gl) { return; }
+    if (!gl) {
+      return;
+    }
     resize();
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clearColor(BACKGROUND[0], BACKGROUND[1], BACKGROUND[2], 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    if (!ready) { return; }
+    if (!ready) {
+      return;
+    }
     var near = Math.max(camera.distance * 0.01, 0.001);
     var far = camera.distance * 10 + (bounds ? bounds.radius * 10 : 100) + 100;
-    projection = M.perspective(camera.fov, canvas.width / Math.max(canvas.height, 1), near, far);
+    projection = M.perspective(
+      camera.fov,
+      canvas.width / Math.max(canvas.height, 1),
+      near,
+      far,
+    );
     view = M.lookAt(M.eyeOf(camera), camera.target, [0, 1, 0]);
     if (mode !== "wireframe" && solid.count > 0) {
       gl.useProgram(solidProgram.program);
       gl.uniformMatrix4fv(solidProgram.projection, false, projection);
       gl.uniformMatrix4fv(solidProgram.view, false, view);
       gl.uniform3f(solidProgram.light, LIGHT[0], LIGHT[1], LIGHT[2]);
-      gl.uniform3f(solidProgram.fill, PART_COLOR[0], PART_COLOR[1], PART_COLOR[2]);
+      gl.uniform3f(
+        solidProgram.fill,
+        PART_COLOR[0],
+        PART_COLOR[1],
+        PART_COLOR[2],
+      );
       bindAttribute(solidProgram.position, solid.position);
       bindAttribute(solidProgram.normal, solid.normal);
       gl.drawArrays(gl.TRIANGLES, 0, solid.count);
     }
-    if (mode !== "shaded") { drawLines(edges, 1); }
-    if (showAxes) { drawLines(axes, 1); }
-    if (showBox) { drawLines(box, 0.85); }
+    if (mode !== "shaded") {
+      drawLines(edges, 1);
+    }
+    if (showAxes) {
+      drawLines(axes, 1);
+    }
+    if (showBox) {
+      drawLines(box, 0.85);
+    }
   }
   function requestRender() {
-    if (frameNeeded) { return; }
+    if (frameNeeded) {
+      return;
+    }
     frameNeeded = true;
     global.requestAnimationFrame(render);
   }
   /* Re-frame the camera on the bounding sphere of the mesh. */
   function resetView() {
-    if (!bounds) { return; }
-    M.frameCamera(camera, bounds, canvas.clientWidth / Math.max(canvas.clientHeight, 1));
+    if (!bounds) {
+      return;
+    }
+    M.frameCamera(
+      camera,
+      bounds,
+      canvas.clientWidth / Math.max(canvas.clientHeight, 1),
+    );
     requestRender();
   }
   function setMesh(payload) {
-    if (!gl) { pendingMesh = payload; return; }
+    if (!gl) {
+      pendingMesh = payload;
+      return;
+    }
     var positions = payload && payload.positions ? payload.positions : [];
     var indices = payload && payload.indices ? payload.indices : [];
-    if (!positions.length || !indices.length) { setEmptyState("the mesh payload holds no triangle"); return; }
+    if (!positions.length || !indices.length) {
+      setEmptyState("the mesh payload holds no triangle");
+      return;
+    }
     bounds = M.computeBounds(positions);
     var flat = M.buildFlatShadedMesh(positions, indices);
     solid.position = buffer(flat.positions);
@@ -165,49 +246,80 @@
   }
   /* The failed or empty workspace: clear the scene and show the reason. */
   function setEmptyState(message) {
-    if (!gl) { pendingMessage = message; return; }
+    if (!gl) {
+      pendingMessage = message;
+      return;
+    }
     ready = false;
     bounds = null;
-    solid.count = 0; edges.count = 0; axes.count = 0; box.count = 0;
-    showOverlay("No geometry to draw", message || "the workspace holds no usable STEP file");
+    solid.count = 0;
+    edges.count = 0;
+    axes.count = 0;
+    box.count = 0;
+    showOverlay(
+      "No geometry to draw",
+      message || "the workspace holds no usable STEP file",
+    );
     requestRender();
   }
   function onPointerDown(event) {
-    if (!ready) { return; }
+    if (!ready) {
+      return;
+    }
     dragging = true;
     panning = event.shiftKey || event.button === 1 || event.button === 2;
     lastX = event.clientX;
     lastY = event.clientY;
-    if (canvas.setPointerCapture) { canvas.setPointerCapture(event.pointerId); }
+    if (canvas.setPointerCapture) {
+      canvas.setPointerCapture(event.pointerId);
+    }
     event.preventDefault();
   }
   function onPointerMove(event) {
-    if (!dragging) { return; }
+    if (!dragging) {
+      return;
+    }
     var dx = event.clientX - lastX;
     var dy = event.clientY - lastY;
     lastX = event.clientX;
     lastY = event.clientY;
-    if (panning) { M.pan(camera, dx, dy, canvas.clientHeight); } else { M.orbit(camera, dx, dy); }
+    if (panning) {
+      M.pan(camera, dx, dy, canvas.clientHeight);
+    } else {
+      M.orbit(camera, dx, dy);
+    }
     requestRender();
   }
   function onPointerUp(event) {
     dragging = false;
-    if (canvas.releasePointerCapture && canvas.hasPointerCapture && canvas.hasPointerCapture(event.pointerId)) { canvas.releasePointerCapture(event.pointerId); }
+    if (
+      canvas.releasePointerCapture &&
+      canvas.hasPointerCapture &&
+      canvas.hasPointerCapture(event.pointerId)
+    ) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
   }
   function onWheel(event) {
-    if (!ready) { return; }
+    if (!ready) {
+      return;
+    }
     event.preventDefault();
     M.zoom(camera, event.deltaY, bounds ? bounds.radius : 1);
     requestRender();
   }
-  function each(nodes, action) { Array.prototype.forEach.call(nodes, action); }
+  function each(nodes, action) {
+    Array.prototype.forEach.call(nodes, action);
+  }
   /* The toolbar: the view mode, the two overlays and the reset. */
   function wireToolbar() {
     var modeButtons = document.querySelectorAll("[data-mode]");
     each(modeButtons, function (button) {
       button.addEventListener("click", function () {
         mode = button.getAttribute("data-mode");
-        each(modeButtons, function (other) { other.classList.toggle("is-active", other === button); });
+        each(modeButtons, function (other) {
+          other.classList.toggle("is-active", other === button);
+        });
         requestRender();
       });
     });
@@ -215,11 +327,17 @@
       button.addEventListener("click", function () {
         var on = !button.classList.contains("is-active");
         button.classList.toggle("is-active", on);
-        if (button.getAttribute("data-toggle") === "axes") { showAxes = on; } else { showBox = on; }
+        if (button.getAttribute("data-toggle") === "axes") {
+          showAxes = on;
+        } else {
+          showBox = on;
+        }
         requestRender();
       });
     });
-    if (byId("reset-view")) { byId("reset-view").addEventListener("click", resetView); }
+    if (byId("reset-view")) {
+      byId("reset-view").addEventListener("click", resetView);
+    }
   }
   function wireControls() {
     canvas.addEventListener("pointerdown", onPointerDown);
@@ -227,18 +345,34 @@
     canvas.addEventListener("pointerup", onPointerUp);
     canvas.addEventListener("pointercancel", onPointerUp);
     canvas.addEventListener("wheel", onWheel, { passive: false });
-    canvas.addEventListener("contextmenu", function (event) { event.preventDefault(); });
+    canvas.addEventListener("contextmenu", function (event) {
+      event.preventDefault();
+    });
   }
   function init() {
     canvas = byId("viewport-canvas");
-    if (!canvas) { return; }
-    gl = canvas.getContext("webgl2") || canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
-    if (!gl) { showOverlay("WebGL is unavailable", "this browser has no WebGL context, so the viewport cannot draw"); return; }
+    if (!canvas) {
+      return;
+    }
+    gl =
+      canvas.getContext("webgl2") ||
+      canvas.getContext("webgl") ||
+      canvas.getContext("experimental-webgl");
+    if (!gl) {
+      showOverlay(
+        "WebGL is unavailable",
+        "this browser has no WebGL context, so the viewport cannot draw",
+      );
+      return;
+    }
     try {
       solidProgram = makeProgram(SOLID_VERTEX, SOLID_FRAGMENT);
       lineProgram = makeProgram(LINE_VERTEX, LINE_FRAGMENT);
     } catch (error) {
-      showOverlay("The shaders did not build", String(error && error.message ? error.message : error));
+      showOverlay(
+        "The shaders did not build",
+        String(error && error.message ? error.message : error),
+      );
       return;
     }
     gl.enable(gl.DEPTH_TEST);
@@ -251,10 +385,233 @@
     wireControls();
     wireToolbar();
     global.addEventListener("resize", requestRender);
-    if (pendingMesh) { var mesh = pendingMesh; pendingMesh = null; setMesh(mesh); }
-    else if (pendingMessage) { var note = pendingMessage; pendingMessage = null; setEmptyState(note); }
+    if (pendingMesh) {
+      var mesh = pendingMesh;
+      pendingMesh = null;
+      setMesh(mesh);
+    } else if (pendingMessage) {
+      var note = pendingMessage;
+      pendingMessage = null;
+      setEmptyState(note);
+    }
     requestRender();
   }
-  global.AturbViewer = { setMesh: setMesh, setEmptyState: setEmptyState, resetView: resetView };
-  if (document.readyState === "loading") { document.addEventListener("DOMContentLoaded", init); } else { init(); }
+  /* Flat pattern section: shows blank size, thickness, bends, K-factor, method,
+   * and a download link when the manifest declares a flat pattern. */
+  function addFact(list, label, value) {
+    var term = document.createElement("dt");
+    term.textContent = label;
+    var detail = document.createElement("dd");
+    detail.textContent = value;
+    list.appendChild(term);
+    list.appendChild(detail);
+  }
+  function fixNum(value) {
+    var n = Number(value);
+    return isFinite(n) ? n.toFixed(3) : String(value);
+  }
+  function renderFlatPattern(manifest) {
+    var panel = byId("flat-pattern-panel");
+    if (!panel) {
+      return;
+    }
+    var flat = manifest && manifest.flat_pattern;
+    if (!flat || typeof flat !== "object") {
+      panel.hidden = true;
+      return;
+    }
+    panel.hidden = false;
+    var facts = byId("flat-pattern-facts");
+    var errorNode = byId("flat-pattern-error");
+    var download = byId("flat-pattern-download");
+    if (facts) {
+      while (facts.firstChild) {
+        facts.removeChild(facts.firstChild);
+      }
+    }
+    if (flat.status === "ok") {
+      if (errorNode) {
+        errorNode.hidden = true;
+      }
+      if (download) {
+        download.hidden = false;
+        download.setAttribute("href", "/api/flat-pattern/dxf");
+      }
+      if (facts) {
+        addFact(
+          facts,
+          "Blank size",
+          fixNum(flat.flat_length_mm) +
+            " x " +
+            fixNum(flat.flat_width_mm) +
+            " mm",
+        );
+        addFact(facts, "Thickness", fixNum(flat.thickness_mm) + " mm");
+        addFact(facts, "Bends", String(flat.bend_count));
+        addFact(facts, "K-factor", String(flat.k_factor));
+        addFact(facts, "Method", String(flat.method || ""));
+      }
+    } else if (flat.status === "error") {
+      if (errorNode) {
+        errorNode.textContent =
+          "Flat pattern unavailable: " + String(flat.error || "unknown error");
+        errorNode.hidden = false;
+      }
+      if (download) {
+        download.hidden = true;
+      }
+      if (facts) {
+        addFact(facts, "Status", "error");
+      }
+    }
+  }
+  function fetchManifest() {
+    fetch("/api/manifest", { headers: { Accept: "application/json" } })
+      .then(function (r) {
+        return r.json();
+      })
+      .then(function (manifest) {
+        renderFlatPattern(manifest);
+      })
+      .catch(function () {});
+  }
+  function renderConstructSteps(body) {
+    var steps = byId("construct-steps");
+    if (!steps) {
+      return;
+    }
+    while (steps.firstChild) {
+      steps.removeChild(steps.firstChild);
+    }
+    var list = Array.isArray(body.steps) ? body.steps : [];
+    list.forEach(function (step) {
+      var div = document.createElement("div");
+      div.className = "construct-step";
+      div.textContent =
+        (step.step_id || "") +
+        " - " +
+        (step.title || "") +
+        ": " +
+        (step.status || "");
+      steps.appendChild(div);
+    });
+    if (body.failed_step) {
+      var fail = document.createElement("div");
+      fail.className = "construct-step construct-step-failed";
+      fail.textContent =
+        "Failed at " + body.failed_step + (body.error ? ": " + body.error : "");
+      steps.appendChild(fail);
+    }
+  }
+  function submitConstruct() {
+    var input = byId("construct-input");
+    var button = byId("construct-submit");
+    var status = byId("construct-status");
+    if (!input || !button) {
+      return;
+    }
+    var text = input.value.trim();
+    if (!text) {
+      if (status) {
+        status.textContent = "Type a requirement first.";
+        status.hidden = false;
+        status.className = "error-text";
+      }
+      return;
+    }
+    button.disabled = true;
+    button.textContent = "Constructing...";
+    if (status) {
+      status.textContent = "Constructing...";
+      status.hidden = false;
+      status.className = "note";
+    }
+    var steps = byId("construct-steps");
+    if (steps) {
+      while (steps.firstChild) {
+        steps.removeChild(steps.firstChild);
+      }
+    }
+    fetch("/api/construct", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({ prompt: text }),
+    })
+      .then(function (response) {
+        return response.text().then(function (raw) {
+          var body = {};
+          try {
+            body = raw ? JSON.parse(raw) : {};
+          } catch (e) {
+            body = {};
+          }
+          return { ok: response.ok, status: response.status, body: body };
+        });
+      })
+      .then(function (result) {
+        button.disabled = false;
+        button.textContent = "Construct";
+        var body = result.body || {};
+        if (result.ok && body.status === "ok") {
+          if (status) {
+            status.textContent =
+              "Constructed " +
+              (body.steps_completed || 0) +
+              "/" +
+              (body.total_steps || 0) +
+              " steps - revision " +
+              (body.active_revision || "");
+            status.className = "note";
+            status.hidden = false;
+          }
+          renderConstructSteps(body);
+          var app = global.AturbApp;
+          if (app && typeof app.reload === "function") {
+            app.reload();
+          }
+          fetchManifest();
+        } else {
+          var msg = body.error || "the request answered " + result.status;
+          if (status) {
+            status.textContent = msg;
+            status.className = "error-text";
+            status.hidden = false;
+          }
+          renderConstructSteps(body);
+        }
+      })
+      .catch(function (error) {
+        button.disabled = false;
+        button.textContent = "Construct";
+        if (status) {
+          status.textContent = String(
+            error && error.message ? error.message : error,
+          );
+          status.className = "error-text";
+          status.hidden = false;
+        }
+      });
+  }
+  function wireConstruct() {
+    var button = byId("construct-submit");
+    if (button) {
+      button.addEventListener("click", submitConstruct);
+    }
+    fetchManifest();
+  }
+  global.AturbViewer = {
+    setMesh: setMesh,
+    setEmptyState: setEmptyState,
+    resetView: resetView,
+  };
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+    document.addEventListener("DOMContentLoaded", wireConstruct);
+  } else {
+    init();
+    wireConstruct();
+  }
 })(window);
