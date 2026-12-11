@@ -4,6 +4,8 @@ import json
 import tomllib
 from pathlib import Path
 
+import pytest
+
 from aturb.agent.config import agent_settings
 from aturb.agent.construct import construct_part
 from aturb.agent.construct_plan import parse_plan_response
@@ -159,3 +161,13 @@ def test_render_views_flag_is_forwarded(tmp_path, monkeypatch):
                             _Runner(), _settings(), STUB_PACK, plan=_plan(1),
                             render_views=False)
     assert result.passed and seen and seen[0]["render_views"] is False
+
+
+def test_construct_refuses_a_workspace_with_existing_history(tmp_path):
+    workspace = tmp_path / "ws"
+    workspace.mkdir()
+    (workspace / "history.toml").write_text(
+        'active_revision = "r0001"\n', encoding="utf-8")
+    with pytest.raises(ValueError, match="history"):
+        construct_part("build", "part0001", workspace, _Client([GOOD]),
+                       _Runner(), _settings(), STUB_PACK, render_views=False)

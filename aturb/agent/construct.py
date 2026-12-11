@@ -72,6 +72,9 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
                    max_steps: int = MAX_PLAN_STEPS) -> ConstructResult:
     """Plan and build one part, stopping at the first unverified step."""
     workspace = Path(workspace_dir)
+    if (workspace / "history.toml").exists():
+        raise ValueError(
+            "the workspace already holds a history; construct into a fresh directory")
     workspace.mkdir(parents=True, exist_ok=True)
     settings = dict(settings)
     settings["render_views"] = render_views
