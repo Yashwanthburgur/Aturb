@@ -38,6 +38,7 @@ from clients.viewer.workspace import (
     LoadedWorkspace,
     WorkspaceError,
     resolve_artifact,
+    resolve_flat_pattern,
 )
 
 LOOPBACK_HOST = "127.0.0.1"  # starting default
@@ -221,6 +222,21 @@ class ViewerHandler(BaseHTTPRequestHandler):
             200, body, "application/octet-stream",
             {"Content-Disposition":
              f'attachment; filename="{_download_name(target)}"'})
+
+    def _serve_flat_pattern(self) -> None:
+        """Serve the active flat-pattern DXF as an attachment, or answer 404."""
+        try:
+            target = resolve_flat_pattern(self.viewer.workspace)
+            body = target.read_bytes()
+        except (ArtifactMissingError, WorkspaceError, OSError):
+            self._send_json(
+                404, {"error": "flat-pattern DXF is not available"})
+            return
+        part_id = str(self.viewer.workspace.manifest.get("part_id", "part"))
+        filename = _download_name(Path(f"{part_id}_flat.dxf"))
+        self._send_bytes(
+            200, body, "application/dxf",
+            {"Content-Disposition": f'attachment; filename="{filename}"'})
 
     def _serve_pending_file(self, kind: str) -> None:
         """Serve one declared artifact of the pending revision."""

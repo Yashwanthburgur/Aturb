@@ -44,6 +44,7 @@ FILE_PREFIX = "/api/files/"
 PENDING_FILES_PREFIX = "/api/pending/files/"
 RENDER_PREFIX = "/api/renders/"
 PENDING_RENDER_PREFIX = "/api/pending/renders/"
+FLAT_PATTERN_PATH = "/api/flat-pattern/dxf"
 GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
@@ -120,6 +121,10 @@ def _get_mesh(handler: ViewerHandler) -> None:
     handler._serve_mesh()
 
 
+def _get_flat_pattern(handler: ViewerHandler) -> None:
+    handler._serve_flat_pattern()
+
+
 def _get_file(handler: ViewerHandler, rest: str) -> None:
     handler._serve_file(rest)
 
@@ -142,6 +147,7 @@ GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     HISTORY_PATH: _get_history,
     ASSEMBLY_HISTORY_PATH: _get_assembly_history,
     "/api/mesh": _get_mesh,
+    FLAT_PATTERN_PATH: _get_flat_pattern,
 }
 
 GET_PREFIX_ROUTES: tuple[tuple[str, Callable[[ViewerHandler, str], None]], ...] = (

@@ -175,6 +175,21 @@ def resolve_artifact(workspace: LoadedWorkspace, kind: str) -> Path:
     return resolved
 
 
+def resolve_flat_pattern(workspace: LoadedWorkspace) -> Path:
+    """Return the active flat-pattern DXF, or raise a safe workspace error."""
+    flat = workspace.manifest.get("flat_pattern")
+    if not isinstance(flat, dict) or flat.get("status") != "ok":
+        raise ArtifactMissingError(
+            "the workspace declares no usable flat pattern")
+    dxf = flat.get("dxf")
+    if not isinstance(dxf, str) or not dxf:
+        raise ArtifactMissingError("the flat pattern declares no DXF")
+    target = resolve_workspace_path(workspace.root, dxf)
+    if not target.is_file():
+        raise ArtifactMissingError("the declared flat-pattern DXF is missing")
+    return target
+
+
 def _read_manifest(folder: Path) -> dict[str, Any]:
     """Read and parse the manifest of a workspace.
 
