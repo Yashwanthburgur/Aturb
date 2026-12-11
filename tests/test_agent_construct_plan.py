@@ -126,3 +126,15 @@ def test_load_rejects_invalid_toml(tmp_path: Path):
     path.write_text("not = [valid", encoding="utf-8")
     with pytest.raises(ValueError, match="invalid"):
         load_plan(path)
+
+
+def test_build_plan_prompt_preserves_manufacturing_context():
+    prompt = build_plan_prompt("build a bent sheet-metal bracket", "part0001")
+    lowered = " ".join(prompt.lower().split())
+    assert "manufacturing process" in lowered
+    assert "sheet" in lowered
+    assert "step_01" in lowered
+    assert "self-contained" in lowered
+    assert "bend-compatible" in lowered
+    for banned in ("freecad", "sheetmetalcmd", "partdesign", "workbench"):
+        assert banned not in lowered

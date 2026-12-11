@@ -73,6 +73,13 @@ reliefs, then ears, then fillets or chamfers last). Each later step adds one
 cohesive feature group on the previous verified revision. Do not rewrite
 unrelated parameters or repeat earlier work.
 
+When the requirement names a manufacturing process or geometry family that
+dictates how the base feature must be built (for example bent or formed sheet
+metal with flanges or bends), step_01's self-contained instruction MUST keep
+that context explicitly (for example "Sheet-metal base plate: 80 mm x 40 mm x
+2 mm thick ...") instead of stripping it down to a generic "Base plate", so
+later steps start from a bend-compatible base solid.
+
 Return strict JSON in one fenced ```json block with this shape:
 {{"summary": "short plan summary", "steps": [{{"title": "step title",
 "instruction": "complete build instruction", "verify_focus": "what to verify"}}]}}
