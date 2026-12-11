@@ -6,7 +6,9 @@ requests against the bound server. No test leaves the machine.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
+import json
 import subprocess
 import sys
 import threading
@@ -15,7 +17,9 @@ from pathlib import Path
 import pytest
 
 from aturb.cli import main
-from clients.viewer.server import ViewerServer
+from clients.viewer.cli import start_viewer
+from clients.viewer.server import ViewerServer, create_server
+from clients.viewer.workspace import load_workspace
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
@@ -38,6 +42,33 @@ def get(server: ViewerServer, path: str) -> tuple[int, str, bytes]:
         response = connection.getresponse()
         body = response.read()
         return response.status, response.getheader("Content-Type"), body
+    finally:
+        connection.close()
+
+
+@contextlib.contextmanager
+def serving(server: ViewerServer):
+    """Serve one bound viewer until the test finishes."""
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+
+def post_construct(server: ViewerServer, prompt: str) -> tuple[int, dict]:
+    """Post one local construction request and decode its JSON response."""
+    connection = http.client.HTTPConnection(
+        "127.0.0.1", server.bound_port, timeout=10)
+    try:
+        connection.request(
+            "POST", "/api/construct", body=json.dumps({"prompt": prompt}),
+            headers={"Content-Type": "application/json"})
+        response = connection.getresponse()
+        return response.status, json.loads(response.read())
     finally:
         connection.close()
 
@@ -121,6 +152,28 @@ def test_the_viewer_serves_the_workspace_and_stops_cleanly(tmp_path, capsys,
     assert status == 200
     assert b"part0001" in body
     assert servers[0].socket.fileno() == -1
+
+
+def test_agent_enabled_viewer_wires_construct_with_the_shared_lock(tmp_path):
+    """The CLI viewer validates construct requests and shares its service lock."""
+    workspace = write_workspace(tmp_path / "workspace")
+    with serving(start_viewer(workspace, port=0)) as server:
+        assert server.construct_handler is not None
+        assert server.generate_handler is not None
+        assert server.construct_handler._lock is server.generate_handler._lock
+        status, answer = post_construct(server, "")
+        assert status == 400
+        assert "prompt" in answer["error"]
+
+
+def test_read_only_viewer_leaves_construct_disabled(tmp_path):
+    """A server without agent services keeps construction unavailable."""
+    workspace = write_workspace(tmp_path / "workspace")
+    server = create_server(load_workspace(workspace), port=0)
+    with serving(server):
+        status, answer = post_construct(server, "Build a plate")
+        assert status == 503
+        assert answer == {"error": "construction is not available"}
 
 
 def test_the_other_commands_do_not_import_the_client():
