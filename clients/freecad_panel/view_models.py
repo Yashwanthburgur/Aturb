@@ -187,3 +187,74 @@ def format_receipt(action: str, revision_id: str, instruction: str = "") -> str:
     if instruction:
         return f"{head} — {instruction}"
     return head
+
+
+@dataclass(frozen=True)
+class FlatPatternSummary:
+    lines: tuple[str, ...]
+    can_download_dxf: bool
+
+
+def _fmt_num(value) -> str:
+    try:
+        return f"{float(value):.3f}"
+    except (TypeError, ValueError):
+        return str(value)
+
+
+def flat_pattern_summary(manifest: dict) -> FlatPatternSummary | None:
+    """Return a display summary of the flat pattern, or None when absent."""
+    flat = manifest.get("flat_pattern") if isinstance(manifest, dict) else None
+    if not isinstance(flat, dict):
+        return None
+    if flat.get("status") == "ok":
+        lines = (
+            f"Blank: {_fmt_num(flat.get('flat_length_mm'))} x "
+            f"{_fmt_num(flat.get('flat_width_mm'))} mm",
+            f"Thickness: {_fmt_num(flat.get('thickness_mm'))} mm",
+            f"Bends: {flat.get('bend_count', '?')}",
+            f"K-factor: {flat.get('k_factor', '?')}",
+            f"Method: {flat.get('method', '')}",
+        )
+        return FlatPatternSummary(lines=lines, can_download_dxf=True)
+    error = str(flat.get("error") or "unknown error")
+    return FlatPatternSummary(
+        lines=(f"Flat pattern unavailable: {error}",),
+        can_download_dxf=False,
+    )
+
+
+@dataclass(frozen=True)
+class ConstructResultCard:
+    title: str
+    lines: tuple[str, ...]
+    is_error: bool
+
+
+def construct_result_card(payload: dict) -> ConstructResultCard:
+    """Summarize a /api/construct response for the feed."""
+    payload = payload if isinstance(payload, dict) else {}
+    completed = payload.get("steps_completed", 0)
+    total = payload.get("total_steps", 0)
+    active = str(payload.get("active_revision") or "")
+    failed = str(payload.get("failed_step") or "")
+    error = str(payload.get("error") or "")
+    steps = payload.get("steps") if isinstance(
+        payload.get("steps"), list) else []
+    lines = [f"Steps: {completed}/{total}"]
+    if active:
+        lines.append(f"Active revision: {active}")
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        sid = str(step.get("step_id") or "")
+        title = str(step.get("title") or "")
+        status = str(step.get("status") or "")
+        lines.append(f"{sid} — {title}: {status}")
+    if failed:
+        lines.append(f"Failed at: {failed}")
+    if error:
+        lines.append(f"Error: {error}")
+    is_error = bool(failed) or bool(error) or payload.get("status") != "ok"
+    title = "Construct stopped" if is_error else "Construct complete"
+    return ConstructResultCard(title=title, lines=tuple(lines), is_error=is_error)

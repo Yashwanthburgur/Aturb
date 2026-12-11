@@ -8,7 +8,12 @@ from __future__ import annotations
 
 from PySide import QtCore, QtGui, QtWidgets
 
-from clients.freecad_panel.view_models import DiffCardModel
+from clients.freecad_panel.view_models import (
+    ConstructResultCard as ConstructResultModel,
+)
+from clients.freecad_panel.view_models import (
+    DiffCardModel,
+)
 
 THUMBNAIL_MAX_WIDTH_PX = 280  # starting default
 
@@ -254,6 +259,20 @@ class ReceiptCard(QtWidgets.QFrame):
         layout = _card_layout(self)
         layout.setContentsMargins(10, 6, 10, 6)
         layout.addWidget(_make_label(text, "AturbReceiptText"))
+
+
+class ConstructResultCard(QtWidgets.QFrame):
+    """A compact summary of a multi-step construct run."""
+
+    def __init__(self, model: ConstructResultModel, parent=None):
+        super().__init__(parent)
+        self.setObjectName("AturbConstructCard")
+        self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
+        layout = _card_layout(self)
+        layout.addWidget(_make_label(model.title, "AturbCardLabel",
+                                     wrap=False, selectable=False))
+        for line in model.lines:
+            layout.addWidget(_make_label(line, "AturbCardBody"))
 
 
 class ErrorCard(QtWidgets.QFrame):

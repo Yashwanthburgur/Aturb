@@ -14,6 +14,7 @@ import urllib.request
 from pathlib import Path
 
 DEFAULT_TIMEOUT_S = 600.0  # starting default
+CONSTRUCT_TIMEOUT_S = 900.0  # starting default
 
 
 class AturbApiError(Exception):
@@ -40,7 +41,8 @@ class AturbClient:
         self._opener = urllib.request.build_opener(
             urllib.request.ProxyHandler({}))
 
-    def _request(self, method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
+    def _request_full(self, method: str, path: str, body: bytes | None = None,
+                      timeout: float | None = None) -> tuple[int, dict, bytes]:
         url = f"http://{self.host}:{self.port}{path}"
         headers = {"Host": f"{self.host}:{self.port}"}
         if body is not None:
@@ -48,8 +50,8 @@ class AturbClient:
         request = urllib.request.Request(
             url, data=body, headers=headers, method=method)
         try:
-            with self._opener.open(request, timeout=self.timeout_s) as response:
-                return response.status, response.read()
+            with self._opener.open(request, timeout=timeout or self.timeout_s) as response:
+                return response.status, dict(response.headers), response.read()
         except urllib.error.HTTPError as exc:
             raw = exc.read()
             message = _error_message(exc, raw)
@@ -62,13 +64,22 @@ class AturbClient:
             raise AturbApiError(
                 0, f"the ATURB server is not running on port {self.port}") from None
 
+    def _request(self, method: str, path: str, body: bytes | None = None) -> tuple[int, bytes]:
+        status, _, body = self._request_full(method, path, body)
+        return status, body
+
     def _get_json(self, path: str) -> dict:
         _, body = self._request("GET", path)
         return json.loads(body)
 
     def _post_json(self, path: str, payload: dict) -> dict:
         body = json.dumps(payload).encode("utf-8")
-        _, body = self._request("POST", path, body)
+        _, _, body = self._request_full("POST", path, body)
+        return json.loads(body)
+
+    def _post_json_timeout(self, path: str, payload: dict, timeout: float) -> dict:
+        body = json.dumps(payload).encode("utf-8")
+        _, _, body = self._request_full("POST", path, body, timeout)
         return json.loads(body)
 
     def get_manifest(self) -> dict:
@@ -130,6 +141,38 @@ class AturbClient:
     def generate(self, requirement: str) -> dict:
         """Generate a new part from a requirement."""
         return self._post_json("/api/generate", {"requirement": requirement})
+
+    def construct_part(self, prompt: str, *, max_steps: int | None = None,
+                       plan_only: bool = False) -> dict:
+        """Construct a part step by step from a natural-language prompt."""
+        payload: dict = {"prompt": prompt}
+        if max_steps is not None:
+            payload["max_steps"] = max_steps
+        if plan_only:
+            payload["plan_only"] = True
+        return self._post_json_timeout("/api/construct", payload, CONSTRUCT_TIMEOUT_S)
+
+    def fetch_flat_pattern_dxf(self) -> tuple[bytes, str]:
+        """Fetch the flat-pattern DXF; return (bytes, sanitized filename)."""
+        status, headers, body = self._request_full(
+            "GET", "/api/flat-pattern/dxf")
+        if status != 200:
+            raise AturbApiError(status, "flat-pattern DXF is not available")
+        disposition = headers.get("Content-Disposition", "")
+        return body, _filename_from_disposition(disposition)
+
+
+def _filename_from_disposition(disposition: str) -> str:
+    """Extract a safe basename from a Content-Disposition header."""
+    if not disposition:
+        return "flat_pattern.dxf"
+    for part in disposition.split(";"):
+        part = part.strip()
+        if part.lower().startswith("filename="):
+            name = part[len("filename="):].strip().strip('"').strip("'")
+            name = Path(name).name
+            return name or "flat_pattern.dxf"
+    return "flat_pattern.dxf"
 
 
 def _error_message(exc: urllib.error.HTTPError, raw: bytes) -> str:
