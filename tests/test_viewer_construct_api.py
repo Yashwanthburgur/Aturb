@@ -15,6 +15,7 @@ from pathlib import Path
 import pytest
 
 from aturb.agent.config import agent_settings
+from aturb.agent.edit import edit_part
 from aturb.agent.generate import generate_part
 from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.types import ModelRequest, ModelResponse
@@ -78,6 +79,18 @@ def _workspace(tmp_path: Path) -> Path:
         agent_settings({"agent": {"model": "fake-model"}}), STUB_PACK,
         timeout_s=60, part_id="part0001")
     write_generate_manifest(result)
+    return workspace
+
+
+def _seeded_workspace(tmp_path: Path) -> Path:
+    workspace = tmp_path / "workspace"
+    settings = agent_settings({"agent": {"model": "fake-model"}})
+    runner = StubRunner(settings={}, pack_dir=STUB_PACK.pack_dir)
+    result = generate_part("Build a plate", workspace, _FakeClient(GOOD), runner,
+                           settings, STUB_PACK, timeout_s=60, part_id="old0001")
+    write_generate_manifest(result)
+    edit_part(workspace, "add holes", _FakeClient(
+        GOOD), runner, settings, STUB_PACK, 60)
     return workspace
 
 
@@ -244,3 +257,44 @@ def test_an_unknown_post_path_is_refused(tmp_path):
         status, _ = _post(
             server, host=f"127.0.0.1:{port}", body=b"{}", path="/api/other")
         assert status == 404
+
+
+def test_construct_on_workspace_with_existing_history_replaces_cleanly(
+        tmp_path, monkeypatch):
+    """A construct on a workspace with a prior part replaces it cleanly."""
+    monkeypatch.setenv("ATURB_AGENT_API_KEY", SECRET)
+    workspace = _seeded_workspace(tmp_path)
+    client = _FakeClient([PLAN_JSON, GOOD, GOOD])
+    with _serving(workspace, construct_handler=_service(client)) as server:
+        status, answer = _local_post(server, {"prompt": "Build a plate"})
+        assert status == 200
+        assert answer["ok"] is True and answer["steps_completed"] == 2
+        assert answer["part_id"] == "part0001"
+        assert answer["steps"][1]["revision_id"] == "r0002"
+        code, _, raw = _get(server, "/api/manifest")
+        assert code == 200 and json.loads(raw)["part_id"] == "part0001"
+        code, _, raw = _get(server, "/api/history")
+        history = json.loads(raw)
+        assert (code == 200 and history["active_revision"] == "r0002"
+                and [e["id"] for e in history["revisions"]] == ["r0001", "r0002"])
+    for revision in ("r0001", "r0002"):
+        assert 'part_id = "part0001"' in (
+            workspace / "revisions" / revision / "result.toml").read_text()
+
+
+def test_construct_step1_failure_preserves_existing_history_workspace(
+        tmp_path, monkeypatch):
+    """A step_01 failure leaves the prior workspace untouched."""
+    monkeypatch.setenv("ATURB_AGENT_API_KEY", SECRET)
+    workspace = _seeded_workspace(tmp_path)
+    client = _FakeClient([PLAN_JSON, BAD])
+    with _serving(workspace, construct_handler=_service(client)) as server:
+        status, answer = _local_post(server, {"prompt": "Build a plate"})
+        assert status == 200
+        assert answer["ok"] is False and answer["steps_completed"] == 0
+        code, _, raw = _get(server, "/api/manifest")
+        assert code == 200 and json.loads(raw)["part_id"] == "old0001"
+        code, _, raw = _get(server, "/api/history")
+        history = json.loads(raw)
+        assert (code == 200 and history["active_revision"] == "r0002"
+                and [e["id"] for e in history["revisions"]] == ["r0001", "r0002"])

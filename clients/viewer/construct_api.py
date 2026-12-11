@@ -11,6 +11,8 @@ credential of the environment is redacted.
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -153,7 +155,11 @@ class ConstructService:
 
     def _construct(self, workspace: LoadedWorkspace, options: dict
                    ) -> tuple[LoadedWorkspace | None, dict]:
-        """Resolve the seams, run the construction and reload the workspace."""
+        """Resolve the seams, run the construction and reload the workspace.
+
+        The construction runs in a fresh staging folder, so a workspace that
+        already holds a part is never touched until the new part is verified.
+        """
         base_root = _base_root(workspace)
         settings: dict | None = None
         try:
@@ -173,15 +179,27 @@ class ConstructService:
             raise
         except Exception as exc:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
-        try:
-            result = construct_part(
-                options["prompt"], options["part_id"], base_root, client, runner,
-                settings, manifests[name], timeout_s=seconds,
-                render_views=options["render_views"],
-                max_steps=options["max_steps"], plan_only=options["plan_only"])
-        except Exception as exc:
-            raise ApiError(422, sanitize_message(str(exc), settings)) from None
-        payload = _payload(result, settings)
+        with tempfile.TemporaryDirectory(prefix="aturb-construct-") as staging:
+            staging_root = Path(staging)
+            try:
+                result = construct_part(
+                    options["prompt"], options["part_id"], staging_root, client,
+                    runner, settings, manifests[name], timeout_s=seconds,
+                    render_views=options["render_views"],
+                    max_steps=options["max_steps"], plan_only=options["plan_only"])
+            except Exception as exc:
+                raise ApiError(422, sanitize_message(
+                    str(exc), settings)) from None
+            payload = _payload(result, settings)
+            if options["plan_only"] or result.steps_completed == 0:
+                # The prior workspace stays untouched; the staging folder is dropped.
+                payload["renders"] = _renders_of(base_root)
+                return None, payload
+            try:
+                _replace_managed(base_root, staging_root)
+            except OSError as exc:
+                raise ApiError(422, sanitize_message(
+                    str(exc), settings)) from None
         try:
             loaded = load_workspace(base_root)
         except Exception as exc:
@@ -234,6 +252,40 @@ def _payload(result, settings: dict | None) -> dict:
         "output_tokens": result.output_tokens,
         "cost_usd": result.cost_usd,
     }
+
+
+_MANAGED_FILES = ("result.toml", "history.toml", "construct_result.toml",
+                  "plan.toml")
+_MANAGED_DIRS = ("revisions", "project", "renders")
+
+
+def _replace_managed(base_root: Path, staging: Path) -> None:
+    """Swap the managed entries of the workspace for the staged ones."""
+    base_root.mkdir(parents=True, exist_ok=True)
+    for name in _MANAGED_FILES:
+        _remove_path(base_root / name)
+        source = staging / name
+        if source.is_file():
+            shutil.copy2(source, base_root / name)
+    for name in _MANAGED_DIRS:
+        _remove_path(base_root / name)
+        source = staging / name
+        if source.is_dir():
+            shutil.copytree(source, base_root / name)
+
+
+def _remove_path(path: Path) -> None:
+    if path.is_symlink() or path.is_file():
+        path.unlink()
+    elif path.is_dir():
+        shutil.rmtree(path)
+
+
+def _renders_of(base_root: Path) -> list[str]:
+    try:
+        return render_names(load_workspace(base_root).manifest)
+    except Exception:
+        return []
 
 
 def _base_root(workspace: LoadedWorkspace) -> Path:
