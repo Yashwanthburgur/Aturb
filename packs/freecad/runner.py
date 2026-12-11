@@ -98,6 +98,15 @@ def parse_result(raw, project_root: Path) -> dict | str:
     converted = convert_artifacts(project_root, artifacts)
     if isinstance(converted, str):
         return converted
+    flat_pattern = diagnostics.get("flat_pattern")
+    if isinstance(flat_pattern, dict):
+        diagnostics = dict(diagnostics)
+        flat_pattern = dict(flat_pattern)
+        if flat_pattern.get("status") == "ok":
+            flat_pattern["dxf"] = converted.get("dxf", "")
+        else:
+            flat_pattern.pop("dxf", None)
+        diagnostics["flat_pattern"] = flat_pattern
     return {
         "status": status,
         "failure_kind": kind,

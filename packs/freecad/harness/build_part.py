@@ -12,12 +12,14 @@ import json
 import os
 import sys
 import traceback
+from pathlib import Path
 
 import FreeCAD as App
 
 PACK_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PACK_DIR not in sys.path:
     sys.path.insert(0, PACK_DIR)
+
 STATE_MODULE = os.path.join(PACK_DIR, "harness", "fc_state.py")
 HELPER_MODULE = os.path.join(PACK_DIR, "helper", "select.py")
 HELPER_NAME = "helper"
@@ -55,6 +57,8 @@ def main():
         "artifacts": {},
     }
     try:
+        import sheetmetal
+
         helper = _load_helper_module()
         doc = App.newDocument(job["part_id"])
         try:
@@ -104,6 +108,32 @@ def main():
                 result["failure_kind"] = "export_failed"
                 result["error_text"] = traceback.format_exc()
                 raise _Done() from None
+
+        if (result["artifacts"].get("step")
+                and sheetmetal.has_sheetmetal_features(doc)):
+            dxf_path = os.path.join(job["out_dir"], "flat.dxf")
+            try:
+                flat = sheetmetal.unfold_part(
+                    doc, obj, dxf_path=Path(dxf_path))
+                result["artifacts"]["dxf"] = dxf_path
+                result["native_diagnostics"]["flat_pattern"] = {
+                    "status": "ok",
+                    "flat_length_mm": flat.flat_length_mm,
+                    "flat_width_mm": flat.flat_width_mm,
+                    "thickness_mm": flat.thickness_mm,
+                    "bend_count": flat.bend_count,
+                    "k_factor": sheetmetal.DEFAULT_K_FACTOR,
+                    "method": flat.method,
+                    "dxf": dxf_path,
+                }
+            except Exception as exc:
+                message = str(exc).strip()
+                result["native_diagnostics"]["flat_pattern"] = {
+                    "status": "error",
+                    "k_factor": sheetmetal.DEFAULT_K_FACTOR,
+                    "error": (message.splitlines()[0]
+                              if message else type(exc).__name__),
+                }
 
         result["status"] = "ok"
         result["failure_kind"] = None

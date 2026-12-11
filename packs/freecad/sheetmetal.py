@@ -55,6 +55,19 @@ def is_sheetmetal_available() -> bool:
         return False
 
 
+def has_sheetmetal_features(doc) -> bool:
+    """Return whether the document holds a native SheetMetal feature proxy."""
+    for obj in doc.Objects:
+        proxy = getattr(obj, "Proxy", None)
+        if proxy is None:
+            continue
+        proxy_type = type(proxy)
+        if (proxy_type.__name__ in {"SMBendWall", "SMBaseShape"}
+                or proxy_type.__module__ == "SheetMetalCmd"):
+            return True
+    return False
+
+
 def _require_available() -> None:
     if not is_sheetmetal_available():
         raise SheetMetalUnavailableError(_UNAVAILABLE)
