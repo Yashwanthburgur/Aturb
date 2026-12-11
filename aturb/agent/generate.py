@@ -61,6 +61,7 @@ class GenerateResult:
     error: str = ""
     renders: dict[str, str] = field(default_factory=dict)
     render_warnings: tuple[str, ...] = ()
+    flat_pattern: dict = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -171,6 +172,7 @@ def _generate(requirement, workspace, client, runner, settings, pack,
         step_path = native_path = None
         candidate = None
         geometry = None
+        flat_pattern = {}
         diagnostics: tuple[str, ...] = ()
         out_part = project / "out" / part_id
         try:
@@ -190,6 +192,12 @@ def _generate(requirement, workspace, client, runner, settings, pack,
                 error_text=sanitize_text(f"the build failed: {exc}"))
         else:
             build_status = build.status
+            candidate_flat = build.native_diagnostics.get("flat_pattern")
+            if build.status == "ok" and isinstance(candidate_flat, dict):
+                flat_pattern = dict(candidate_flat)
+                dxf_path = _artifact(project, flat_pattern.get("dxf"))
+                if dxf_path is not None:
+                    flat_pattern["dxf"] = _relative_posix(workspace, dxf_path)
             diagnostics = tuple(
                 sanitize_text(f"{key}: {value}")
                 for key, value in build.native_diagnostics.items())
@@ -233,7 +241,7 @@ def _generate(requirement, workspace, client, runner, settings, pack,
         result = replace(
             result, step_path=step_path, native_path=native_path,
             build_status=build_status, failure_kind=kind, geometry=geometry,
-            conventions=conventions)
+            conventions=conventions, flat_pattern=flat_pattern)
         if geometry is not None and geometry.is_valid and geometry.is_single_solid:
             renders, render_warnings = render_workspace_views(
                 workspace, step_path, settings)

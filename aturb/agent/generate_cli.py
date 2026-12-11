@@ -89,6 +89,23 @@ def write_generate_manifest(result: GenerateResult) -> Path:
         lines.append("[renders]")
         for name, rel in result.renders.items():
             lines.append(f"{name} = {toml_string(rel)}")
+    if result.flat_pattern:
+        flat = result.flat_pattern
+        lines.append("[flat_pattern]")
+        lines.append(
+            f"status = {toml_string(str(flat.get('status', 'error')))}")
+        if flat.get("status") == "ok":
+            for key in ("flat_length_mm", "flat_width_mm", "thickness_mm"):
+                lines.append(f"{key} = {float(flat[key])!r}")
+            lines.append(f"bend_count = {int(flat['bend_count'])}")
+            lines.append(f"k_factor = {float(flat['k_factor'])!r}")
+            lines.append(f"method = {toml_string(str(flat['method']))}")
+            lines.append(f"dxf = {toml_string(str(flat['dxf']))}")
+        else:
+            if "k_factor" in flat:
+                lines.append(f"k_factor = {float(flat['k_factor'])!r}")
+            lines.append(
+                f"error = {toml_string(sanitize_text(str(flat.get('error', ''))))}")
     path = workspace / "result.toml"
     atomic_write_text(path, "\n".join(lines) + "\n")
     return path
