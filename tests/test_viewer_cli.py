@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
+import socket
 import subprocess
 import sys
 import threading
@@ -193,3 +194,46 @@ def test_the_other_commands_do_not_import_the_client():
         capture_output=True, text=True, cwd=REPO_ROOT, check=False)
     assert result.returncode == 0, result.stderr
     assert "CLIENT_ABSENT" in result.stdout
+
+
+def _free_port() -> int:
+    """Return a port the operating system is not currently using."""
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return int(probe.getsockname()[1])
+
+
+def test_view_command_binds_the_requested_port(tmp_path, capsys, monkeypatch):
+    """The --port flag binds the viewer to exactly that port."""
+    workspace = write_workspace(tmp_path / "workspace")
+    requested = _free_port()
+    servers: list[ViewerServer] = []
+
+    def fake_serve_forever(self: ViewerServer) -> None:
+        """Record the bound server and stop the command at once."""
+        servers.append(self)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(ViewerServer, "serve_forever", fake_serve_forever)
+    code = main(["view", str(workspace), "--port", str(requested)])
+    assert code == 0
+    assert len(servers) == 1
+    assert servers[0].bound_port == requested
+
+
+def test_view_command_rejects_a_negative_port(tmp_path, capsys):
+    """A negative --port is a clean error with exit code 2."""
+    workspace = write_workspace(tmp_path / "workspace")
+    code = main(["view", str(workspace), "--port", "-1"])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "Traceback" not in err
+
+
+def test_view_command_rejects_a_too_large_port(tmp_path, capsys):
+    """A --port above 65535 is a clean error with exit code 2."""
+    workspace = write_workspace(tmp_path / "workspace")
+    code = main(["view", str(workspace), "--port", "70000"])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "Traceback" not in err

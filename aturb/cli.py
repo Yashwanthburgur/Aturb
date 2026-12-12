@@ -67,6 +67,9 @@ def main(argv: list[str] | None = None) -> int:
     view = sub.add_parser("view")
     view.add_argument("workspace")
     view.add_argument("--config", default=None)
+    view.add_argument("--port", type=int, default=None,
+                      help="TCP port to bind; overrides ATURB_VIEW_PORT, "
+                           "0 picks a free port")
     args = parser.parse_args(argv)
     if args.command == "view":
         from clients.viewer.cli import run_view_command

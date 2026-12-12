@@ -78,22 +78,26 @@ def _shared_lock(handler: object) -> threading.Lock:
 
 
 def _start_server(server_factory: Callable[..., ViewerServer], workspace: Path,
-                  config_path: Path | None) -> ViewerServer:
+                  config_path: Path | None,
+                  port: int | None = None) -> ViewerServer:
     """Start the server, with the configuration path when the factory takes it.
 
     A factory of an older caller takes only the workspace, so the path of the
-    configuration is given only to a factory that names it.
+    configuration and the port are given only to a factory that names them.
     """
     try:
         parameters = inspect.signature(server_factory).parameters
     except (TypeError, ValueError):
         parameters = {}
-    takes_path = "config_path" in parameters or any(
+    var_keyword = any(
         parameter.kind is inspect.Parameter.VAR_KEYWORD
         for parameter in parameters.values())
-    if takes_path:
-        return server_factory(workspace, config_path=config_path)
-    return server_factory(workspace)
+    extra: dict[str, object] = {}
+    if "config_path" in parameters or var_keyword:
+        extra["config_path"] = config_path
+    if "port" in parameters or var_keyword:
+        extra["port"] = port
+    return server_factory(workspace, **extra)
 
 
 def run_view_command(
@@ -110,9 +114,10 @@ def run_view_command(
     goes to stderr and the exit code is 2.
     """
     config_path = Path(args.config) if getattr(args, "config", None) else None
+    port = getattr(args, "port", None)
     try:
         server = _start_server(
-            server_factory, Path(args.workspace), config_path)
+            server_factory, Path(args.workspace), config_path, port)
     except (WorkspaceError, ValueError, OSError) as exc:
         print(
             f"the viewer could not open the workspace: {exc}", file=sys.stderr)
