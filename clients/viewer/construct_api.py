@@ -11,7 +11,6 @@ credential of the environment is redacted.
 
 from __future__ import annotations
 
-import shutil
 import tempfile
 import threading
 from collections.abc import Callable
@@ -41,6 +40,11 @@ from clients.viewer.http_utils import (
 )
 from clients.viewer.pending_files import render_names
 from clients.viewer.workspace import LoadedWorkspace, load_workspace
+from clients.viewer.workspace_swap import (
+    MANAGED_DIRS,
+    MANAGED_FILES,
+    replace_managed_entries,
+)
 
 NO_CONSTRUCT_HANDLER = "construction is not available"
 BUSY_MESSAGE = "another construction is already running"
@@ -196,7 +200,8 @@ class ConstructService:
                 payload["renders"] = _renders_of(base_root)
                 return None, payload
             try:
-                _replace_managed(base_root, staging_root)
+                replace_managed_entries(
+                    base_root, staging_root, MANAGED_FILES, MANAGED_DIRS)
             except OSError as exc:
                 raise ApiError(422, sanitize_message(
                     str(exc), settings)) from None
@@ -252,33 +257,6 @@ def _payload(result, settings: dict | None) -> dict:
         "output_tokens": result.output_tokens,
         "cost_usd": result.cost_usd,
     }
-
-
-_MANAGED_FILES = ("result.toml", "history.toml", "construct_result.toml",
-                  "plan.toml")
-_MANAGED_DIRS = ("revisions", "project", "renders")
-
-
-def _replace_managed(base_root: Path, staging: Path) -> None:
-    """Swap the managed entries of the workspace for the staged ones."""
-    base_root.mkdir(parents=True, exist_ok=True)
-    for name in _MANAGED_FILES:
-        _remove_path(base_root / name)
-        source = staging / name
-        if source.is_file():
-            shutil.copy2(source, base_root / name)
-    for name in _MANAGED_DIRS:
-        _remove_path(base_root / name)
-        source = staging / name
-        if source.is_dir():
-            shutil.copytree(source, base_root / name)
-
-
-def _remove_path(path: Path) -> None:
-    if path.is_symlink() or path.is_file():
-        path.unlink()
-    elif path.is_dir():
-        shutil.rmtree(path)
 
 
 def _renders_of(base_root: Path) -> list[str]:

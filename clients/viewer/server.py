@@ -103,7 +103,13 @@ class ViewerHandler(BaseHTTPRequestHandler):
         """Keep the request log quiet: the server is a local tool."""
 
     def do_GET(self) -> None:
-        """Answer one read-only request."""
+        """Answer one read-only request.
+
+        The active workspace is read under the state lock, so a reader never
+        sees a workspace that a construct, an edit or a rollback is swapping
+        on disk. The lock is held only for the read, never during a slow model
+        call, so the current part stays inspectable while a build runs.
+        """
         self._responded = False
         raw_path = urlsplit(self.path).path
         try:
@@ -111,7 +117,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._send_json(404, {"error": ASSET_MISSING})
                 return
             path = unquote(raw_path)
-            routes.dispatch_get(self, path)
+            with self.viewer._state_lock:
+                routes.dispatch_get(self, path)
         except ApiError as exc:
             self._send_json(exc.status, {"error": exc.message})
         except Exception:
@@ -325,6 +332,7 @@ class ViewerServer(ThreadingHTTPServer):
                  assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
                  construct_handler: ConstructHandler | None = None):
         """Bind the server to the loopback address."""
+        self._state_lock = threading.RLock()
         self.workspace = workspace
         self.static_dir = Path(
             static_dir) if static_dir is not None else STATIC_DIR
@@ -350,7 +358,8 @@ class ViewerServer(ThreadingHTTPServer):
 
     def set_workspace(self, workspace: LoadedWorkspace) -> None:
         """Open another workspace without restarting the server."""
-        self.workspace = workspace
+        with self._state_lock:
+            self.workspace = workspace
 
 
 def create_server(
