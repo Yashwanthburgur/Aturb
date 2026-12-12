@@ -89,12 +89,17 @@ def _positive(value: float, label: str) -> float:
 
 def validate_bend_params(
     thickness_mm: float, bend_radius_mm: float, angle_deg: float,
-    length_mm: float, k_factor: float = DEFAULT_K_FACTOR,
+    length_mm: float | None = None, k_factor: float = DEFAULT_K_FACTOR,
 ) -> None:
-    """Validate sheet, bend, flange, and K-factor inputs, rejecting booleans."""
+    """Validate sheet, bend, flange, and K-factor inputs, rejecting booleans.
+
+    ``length_mm`` is optional: the bend allowance and the unfold have no
+    flange length, so it is validated only when a length is given.
+    """
     _positive(thickness_mm, "thickness_mm")
     _positive(bend_radius_mm, "bend_radius_mm")
-    _positive(length_mm, "length_mm")
+    if length_mm is not None:
+        _positive(length_mm, "length_mm")
     angle = _finite_number(angle_deg, "angle_deg")
     if not 0.0 < abs(angle) < 180.0:
         raise ValueError(
@@ -108,8 +113,8 @@ def analytical_bend_allowance(angle_deg: float, bend_radius_mm: float,
                               thickness_mm: float,
                               k_factor: float = DEFAULT_K_FACTOR) -> float:
     """Return the neutral-axis bend allowance in millimetres."""
-    validate_bend_params(thickness_mm, bend_radius_mm,
-                         angle_deg, bend_radius_mm, k_factor)
+    validate_bend_params(thickness_mm, bend_radius_mm, angle_deg,
+                         k_factor=k_factor)
     return ((math.pi / 180.0) * abs(float(angle_deg))
             * (float(bend_radius_mm) + float(k_factor) * float(thickness_mm)))
 
@@ -118,6 +123,15 @@ def _validate_single_solid(obj, label: str) -> None:
     shape = obj.Shape
     if shape.isNull() or not shape.isValid() or len(shape.Solids) != 1:
         raise RuntimeError(f"{label} did not produce one valid solid")
+
+
+def _sheet_thickness(obj) -> float:
+    """Return the sheet thickness of a base object from its bounding box."""
+    try:
+        box = obj.Shape.BoundBox
+        return min(box.XLength, box.YLength, box.ZLength)
+    except Exception:
+        return DEFAULT_BEND_RADIUS_MM  # starting default
 
 
 def make_base_plate(doc, length_mm: float, width_mm: float,
@@ -202,7 +216,7 @@ def add_flange(
     is the outside mould-line flange height, including the bend region.
     """
     _require_available()
-    validate_bend_params(DEFAULT_BEND_RADIUS_MM,
+    validate_bend_params(_sheet_thickness(base_obj),
                          radius_mm, angle_deg, length_mm)
     _positive(relief_width_mm, "relief_width_mm")
     _positive(relief_depth_mm, "relief_depth_mm")
@@ -242,9 +256,8 @@ def unfold_part(doc, obj, *, face_name: str | None = None,
                 dxf_path: Path | None = None) -> FlatPatternResult:
     """Unfold with the V1 unfolder, measure the blank, and optionally export DXF."""
     _require_available()
-    validate_bend_params(
-        DEFAULT_BEND_RADIUS_MM, DEFAULT_BEND_RADIUS_MM,
-        DEFAULT_BEND_ANGLE_DEG, DEFAULT_BEND_RADIUS_MM, k_factor)
+    validate_bend_params(_sheet_thickness(obj), DEFAULT_BEND_RADIUS_MM,
+                         DEFAULT_BEND_ANGLE_DEG, k_factor=k_factor)
     from SheetMetalUnfoldCmd import SMUnfold
 
     selected_face = face_name or find_largest_planar_face(obj)
