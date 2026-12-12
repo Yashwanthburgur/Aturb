@@ -5,11 +5,14 @@ its bounding box, its volume, its surface area, its centre of mass, the
 smallest ligament between two holes and the smallest wall between a hole and
 the edge of the part. The findings are advisories, not verdicts: they never
 raise, never block and never change the result of a check.
-
 Two holes whose axes stand on the same spot are one stepped bore and not two
 holes, so a pair whose centres coincide within the coaxial tolerance is left
-out of the ligament measurement. A stepped bore is not a defect.
-Every build123d call it uses is recorded in docs/api_notes/build123d.md.
+out of the ligament measurement. A stepped bore is not a defect. The ligament
+between two holes is measured only when the two axes are parallel and their
+axial extents overlap; holes on non-parallel axes or on parallel walls that do
+not overlap along the axis are skipped. The edge margin is measured only for
+holes whose axis is parallel to the global Z axis; the global XY bounding box
+is not a valid wall reference for other holes.
 """
 
 from __future__ import annotations
@@ -21,7 +24,7 @@ from pathlib import Path
 
 from build123d import CenterOf
 
-from aturb.verify.holes import Hole, find_holes
+from aturb.verify.holes import AXIS_PARALLEL_COS, Hole, find_holes
 from aturb.verify.step import StepModel, load_step
 
 MIN_LIGAMENT_MM = 2.0  # starting default
@@ -155,14 +158,19 @@ def format_engineering_summary(report: EngineeringReport) -> str:
     return "\n".join(lines)
 
 
-def _min_ligament(
-    holes: Sequence[Hole], limits: DfmThresholds, findings: list[DfmFinding],
-) -> float | None:
-    """Return the smallest ligament between two holes that are not coaxial."""
+def _min_ligament(holes: Sequence[Hole], limits: DfmThresholds,
+                  findings: list[DfmFinding]) -> float | None:
+    """Return the smallest ligament between two holes that are not coaxial.
+
+    Pairs whose axes are not parallel, or whose axial extents do not overlap,
+    are skipped.
+    """
     smallest: float | None = None
     for index, first in enumerate(holes):
         for second in holes[index + 1:]:
             if _is_coaxial(first, second, limits.coaxial_tol_mm):
+                continue
+            if not _axes_parallel(first, second) or not _spans_overlap(first, second):
                 continue
             ligament = _ligament(first, second)
             if smallest is None or ligament < smallest:
@@ -181,21 +189,21 @@ def _min_ligament(
     return smallest
 
 
-def _min_edge_margin(
-    holes: Sequence[Hole], bbox_min: tuple[float, float, float],
-    bbox_max: tuple[float, float, float], limits: DfmThresholds,
-    findings: list[DfmFinding],
-) -> float | None:
-    """Return the smallest wall between a hole and the edge of the part."""
+def _min_edge_margin(holes: Sequence[Hole], bbox_min: tuple[float, float, float],
+                     bbox_max: tuple[float, float, float], limits: DfmThresholds,
+                     findings: list[DfmFinding]) -> float | None:
+    """Return the smallest wall between a hole and the edge of the part.
+
+    Only holes whose axis is parallel to the global Z axis are measured; the
+    global XY bounding box is not a valid wall reference for other holes.
+    """
     smallest: float | None = None
     for hole in holes:
+        if abs(hole.axis_z) < AXIS_PARALLEL_COS:
+            continue
         radius = hole.diameter / 2
-        margin = min(
-            hole.x - radius - bbox_min[0],
-            bbox_max[0] - (hole.x + radius),
-            hole.y - radius - bbox_min[1],
-            bbox_max[1] - (hole.y + radius),
-        )
+        margin = min(hole.x - radius - bbox_min[0], bbox_max[0] - (hole.x + radius),
+                     hole.y - radius - bbox_min[1], bbox_max[1] - (hole.y + radius))
         if smallest is None or margin < smallest:
             smallest = margin
         if margin < limits.min_edge_margin_mm:
@@ -208,14 +216,50 @@ def _min_edge_margin(
 
 
 def _ligament(first: Hole, second: Hole) -> float:
-    """Return the edge-to-edge distance between two holes."""
-    distance = math.hypot(second.x - first.x, second.y - first.y)
-    return distance - (first.diameter / 2 + second.diameter / 2)
+    """Return the edge-to-edge distance between two holes.
+
+    The distance is measured perpendicular to the shared axis direction, so it
+    reduces to the XY distance for Z-axis holes.
+    """
+    return _axis_distance(first, second) - (first.diameter / 2 + second.diameter / 2)
 
 
 def _is_coaxial(first: Hole, second: Hole, tolerance: float) -> bool:
     """True when two holes stand on the same spot and are one stepped bore."""
-    return math.hypot(second.x - first.x, second.y - first.y) <= tolerance
+    if not _axes_parallel(first, second):
+        return False
+    return _axis_distance(first, second) <= tolerance
+
+
+def _axis_dot(first: Hole, second: Hole) -> float:
+    """Return the dot product of the two hole axes."""
+    return (first.axis_x * second.axis_x + first.axis_y * second.axis_y
+            + first.axis_z * second.axis_z)
+
+
+def _axes_parallel(first: Hole, second: Hole) -> bool:
+    """True when the two hole axes are parallel, in either sense."""
+    return abs(_axis_dot(first, second)) >= AXIS_PARALLEL_COS
+
+
+def _spans_overlap(first: Hole, second: Hole) -> bool:
+    """True when the axial extents of two parallel holes overlap."""
+    if _axis_dot(first, second) < 0.0:
+        second_min, second_max = -second.axis_max, -second.axis_min
+    else:
+        second_min, second_max = second.axis_min, second.axis_max
+    return first.axis_min <= second_max and second_min <= first.axis_max
+
+
+def _axis_distance(first: Hole, second: Hole) -> float:
+    """Return the perpendicular distance between the two axis lines."""
+    dx, dy, dz = second.x - first.x, second.y - first.y, second.z - first.z
+    ax, ay, az = first.axis_x, first.axis_y, first.axis_z
+    length = math.sqrt(ax * ax + ay * ay + az * az) or 1.0
+    cross_x = (dy * az - dz * ay) / length
+    cross_y = (dz * ax - dx * az) / length
+    cross_z = (dx * ay - dy * ax) / length
+    return math.sqrt(cross_x ** 2 + cross_y ** 2 + cross_z ** 2)
 
 
 def _center_of_mass(model: StepModel) -> tuple[float, float, float]:
