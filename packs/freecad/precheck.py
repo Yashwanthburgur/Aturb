@@ -10,6 +10,27 @@ BANNED_CALLS = {
     "open", "exec", "eval", "compile", "__import__", "input", "globals",
     "locals", "vars", "getattr", "setattr", "delattr", "breakpoint",
 }
+BANNED_NAMES = {"__builtins__"}
+
+
+def _call_target(func: ast.AST) -> tuple[str | None, str | None]:
+    """Return the ``(root name, called attribute)`` of one call target.
+
+    Chained attribute and subscript nodes are walked down to the root, so
+    ``obj.eval`` and ``__builtins__["exec"]`` both expose the name at the base
+    of the chain and the attribute that is actually called.
+    """
+    node = func
+    leaf = node.attr if isinstance(node, ast.Attribute) else None
+    while True:
+        if isinstance(node, ast.Attribute):
+            node = node.value
+        elif isinstance(node, ast.Subscript):
+            node = node.value
+        elif isinstance(node, ast.Name):
+            return node.id, leaf
+        else:
+            return None, leaf
 
 
 def precheck(source: str) -> tuple[str, list[str]]:
@@ -30,11 +51,18 @@ def precheck(source: str) -> tuple[str, list[str]]:
             if node.module and node.module.split(".")[0] not in ALLOWED_IMPORTS:
                 reasons.append(
                     f"line {node.lineno}: import from {node.module!r} is not allowed")
-        elif isinstance(node, ast.Call):
-            func = node.func
-            if isinstance(func, ast.Name) and func.id in BANNED_CALLS:
+        elif isinstance(node, ast.Name):
+            if node.id in BANNED_NAMES:
                 reasons.append(
-                    f"line {node.lineno}: call to {func.id}() is banned")
+                    f"line {node.lineno}: reference to {node.id} is not allowed")
+        elif isinstance(node, ast.Call):
+            root, leaf = _call_target(node.func)
+            if leaf in BANNED_CALLS:
+                reasons.append(
+                    f"line {node.lineno}: call to {leaf}() is banned")
+            elif root in BANNED_CALLS or root in BANNED_NAMES:
+                reasons.append(
+                    f"line {node.lineno}: call to {root}() is banned")
         elif isinstance(node, ast.Attribute):
             if node.attr.startswith("__") and node.attr.endswith("__"):
                 reasons.append(
