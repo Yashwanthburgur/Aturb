@@ -1,6 +1,6 @@
 [project]
 name = "aturb"
-version = "0.0.1"
+version = "0.1.0"
 description = "AI agent that does mechanical CAD work by writing, running and checking CAD code."
 requires-python = ">=3.11,<3.13"
 dependencies = [
