@@ -81,31 +81,56 @@ configuration. The exit codes are the same everywhere: `0` is success, `1` is a
 failed build, a failed check, a failed task, an unsuccessful generation or an
 edit that did not verify, and `2` is a configuration, pack or input error.
 
-| command               | positional arguments                        | options                                                                  | exit codes                                                                            |
-| --------------------- | ------------------------------------------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| `aturb build`         | `project_dir` `part_id`                     | `--config`                                                               | `0` built, `1` build failed, `2` config or pack error                                 |
-| `aturb check`         | `project_dir` `part_id`                     | `--config`                                                               | `0` every check passed, `1` a check failed, `2` config or pack error                  |
-| `aturb assemble`      | `project_dir` `assembly_file`               | `--config`                                                               | `0` assembled and verified, `1` the assembly failed, `2` config or pack error         |
-| `aturb edit-assembly` | `project_dir` `assembly_file` `instruction` | `--config`                                                               | `0` edited and promoted, `1` the edit was refused, `2` config, pack or agent error    |
-| `aturb eval`          | `tasks_dir`                                 | `--config` `--results-dir` `--agent`                                     | `0` every task is `ok`, `1` a task failed or errored, `2` config, pack or input error |
-| `aturb eval-edits`    | `edits_dir`                                 | `--results-dir` `--repeat` `--config`                                    | `0` every run passed, `1` a run failed or errored, `2` config, pack or input error    |
-| `aturb eval-chains`   | `chains_dir`                                | `--results-dir` `--repeat` `--config`                                    | `0` every run passed, `1` a run failed or errored, `2` config, pack or input error    |
-| `aturb generate`      | `[prompt]`                                  | `--prompt-file` `--out` `--part-id` `--max-attempts` `--config` `--pack` | `0` generated, `1` the generation was unsuccessful, `2` config, pack or input error   |
-| `aturb edit`          | `workspace` `instruction`                   | `--auto-approve` `--config`                                              | `0` edited, `1` the edit did not verify, `2` config, pack or input error              |
-| `aturb seed`          | `part_file`                                 | `--out` (required) `--part-id` `--config`                                | `0` seeded, `1` the seed did not verify, `2` config, pack or input error              |
-| `aturb approve`       | `workspace` `revision_id`                   | —                                                                        | `0` approved, `2` the revision was refused                                            |
-| `aturb reject`        | `workspace` `revision_id`                   | —                                                                        | `0` rejected, `2` the revision was refused                                            |
-| `aturb history`       | `workspace`                                 | —                                                                        | `0` the history was printed, `2` the history could not be read                        |
-| `aturb rollback`      | `workspace` `revision_id`                   | —                                                                        | `0` rolled back, `2` the revision was refused                                         |
-| `aturb view`          | `workspace`                                 | `--config`                                                               | `0` the viewer stopped cleanly, `2` the workspace or the port was refused             |
+| command               | positional arguments                        | options                                                                                                           | exit codes                                                                            |
+| --------------------- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `aturb build`         | `project_dir` `part_id`                     | `--config`                                                                                                        | `0` built, `1` build failed, `2` config or pack error                                 |
+| `aturb check`         | `project_dir` `part_id`                     | `--config`                                                                                                        | `0` every check passed, `1` a check failed, `2` config or pack error                  |
+| `aturb assemble`      | `project_dir` `assembly_file`               | `--config`                                                                                                        | `0` assembled and verified, `1` the assembly failed, `2` config or pack error         |
+| `aturb edit-assembly` | `project_dir` `assembly_file` `instruction` | `--config`                                                                                                        | `0` edited and promoted, `1` the edit was refused, `2` config, pack or agent error    |
+| `aturb eval`          | `tasks_dir`                                 | `--config` `--results-dir` `--agent`                                                                              | `0` every task is `ok`, `1` a task failed or errored, `2` config, pack or input error |
+| `aturb eval-edits`    | `edits_dir`                                 | `--results-dir` `--repeat` `--config`                                                                             | `0` every run passed, `1` a run failed or errored, `2` config, pack or input error    |
+| `aturb eval-chains`   | `chains_dir`                                | `--results-dir` `--repeat` `--config`                                                                             | `0` every run passed, `1` a run failed or errored, `2` config, pack or input error    |
+| `aturb generate`      | `[prompt]`                                  | `--prompt-file` `--out` `--part-id` `--max-attempts` `--config` `--pack`                                          | `0` generated, `1` the generation was unsuccessful, `2` config, pack or input error   |
+| `aturb construct`     | (none)                                      | `--prompt` `--prompt-file` `--out` `--part-id` `--config` `--plan-only` `--plan-file` `--max-steps` `--no-render` | `0` constructed, `1` not verified, `2` config, pack or input error                    |
+| `aturb edit`          | `workspace` `instruction`                   | `--auto-approve` `--config`                                                                                       | `0` edited, `1` the edit did not verify, `2` config, pack or input error              |
+| `aturb seed`          | `part_file`                                 | `--out` (required) `--part-id` `--config`                                                                         | `0` seeded, `1` the seed did not verify, `2` config, pack or input error              |
+| `aturb approve`       | `workspace` `revision_id`                   | —                                                                                                                 | `0` approved, `2` the revision was refused                                            |
+| `aturb reject`        | `workspace` `revision_id`                   | —                                                                                                                 | `0` rejected, `2` the revision was refused                                            |
+| `aturb history`       | `workspace`                                 | —                                                                                                                 | `0` the history was printed, `2` the history could not be read                        |
+| `aturb rollback`      | `workspace` `revision_id`                   | —                                                                                                                 | `0` rolled back, `2` the revision was refused                                         |
+| `aturb view`          | `workspace`                                 | `--config` `--port`                                                                                               | `0` the viewer stopped cleanly, `2` the workspace or the port was refused             |
 
 `aturb eval --agent` runs the bounded agent loop over the task set instead of
 building the committed candidates. `aturb generate` takes either a positional
-prompt or `--prompt-file`, never both. `aturb edit` builds a `pending`
-revision and waits for an explicit approval unless `--auto-approve` is given;
-`aturb approve` and `aturb reject` settle that pending revision.
+prompt or `--prompt-file`, never both. `aturb construct` builds a part step by
+step from a prompt, verifying each step before moving on; pass `--plan-only` to
+stop after the plan, or `--plan-file` to run a saved plan. `aturb edit` builds a
+`pending` revision and waits for an explicit approval unless `--auto-approve` is
+given; `aturb approve` and `aturb reject` settle that pending revision.
 `aturb seed` creates an editable workspace without calling a model. The edit and
 chain evaluation commands accept `--repeat` for repeated, separately recorded runs.
+
+## The viewer and the FreeCAD panel
+
+`aturb view <workspace>` serves the open workspace over loopback-only HTTP and
+prints the address. The port is chosen by the operating system by default; pin
+it with `--port` (or the `ATURB_VIEW_PORT` environment variable), and pass
+`--port 0` to ask the operating system for a free port:
+
+```text
+uv run aturb view projects/demo --config aturb.local.toml --port 8765
+```
+
+The FreeCAD panel (`clients/freecad_panel/`) connects to the same loopback
+address and defaults to port `8765`, so `--port 8765` pairs the panel with the
+viewer. The panel never imports the core; it talks to the viewer over HTTP.
+
+For native sheet-metal parts the viewer unfolds the part automatically and
+serves the flat pattern as a DXF at `GET /api/flat-pattern/dxf`; the panel's
+**Export DXF** button downloads it. The manifest records the unfold under a
+`[flat_pattern]` table (`status`, `flat_length_mm`, `flat_width_mm`,
+`thickness_mm`, `bend_count`, `k_factor`, `method`, `dxf`), and the DXF is
+written next to the part when the build succeeds.
 
 ## Benchmarks
 
@@ -114,8 +139,8 @@ chain evaluation commands accept `--repeat` for repeated, separately recorded ru
 These numbers are reproducible from a clean checkout and are what the
 repository's own commands report.
 
-- **1,080 tests are collected: 1,078 pass and 2 skip.** 47 of them are marked
-  `freecad` and build real geometry in FreeCAD 1.0.1; the other 1,033 run
+- **1,902 tests are collected: 1,900 pass and 2 skip.** 88 of them are marked
+  `freecad` and build real geometry in FreeCAD 1.0.1; the other 1,814 run
   with no CAD installed at all.
 - **The evaluation suite holds 10 single-part generation tasks** in
   `evals/tasks/`, **11 single-part edit tasks** in `evals/edits/`, **3 eight-step
