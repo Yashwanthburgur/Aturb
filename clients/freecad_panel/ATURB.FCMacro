@@ -1,3 +1,4 @@
+import importlib
 import os
 import sys
 from pathlib import Path
@@ -17,8 +18,16 @@ for candidate in candidates:
     if (candidate / "clients" / "freecad_panel").is_dir():
         root = candidate
         break
-if root is not None and str(root) not in sys.path:
-    sys.path.insert(0, str(root))
+if root is not None:
+    root_text = str(root)
+    if root_text in sys.path:
+        sys.path.remove(root_text)
+    sys.path.insert(0, root_text)
+    importlib.invalidate_caches()
+    for module_name in list(sys.modules):
+        if (module_name == "clients.freecad_panel"
+                or module_name.startswith("clients.freecad_panel.")):
+            del sys.modules[module_name]
 try:
     from PySide import QtCore, QtWidgets
     import FreeCADGui
