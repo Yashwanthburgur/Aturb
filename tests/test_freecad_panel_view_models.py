@@ -21,8 +21,8 @@ PANEL_DIR = REPO_ROOT / "clients" / "freecad_panel"
 
 def test_badge_spec_known_states():
     assert badge_spec("disconnected") == ("Disconnected", "muted")
-    assert badge_spec("ready") == ("Ready", "ok")
-    assert badge_spec("working") == ("Working", "busy")
+    assert badge_spec("ready") == ("Connected", "ok")
+    assert badge_spec("working") == ("Workspace", "busy")
     assert badge_spec("pending") == ("Pending review", "warn")
     assert badge_spec("question") == ("Question", "info")
     assert badge_spec("error") == ("Error", "err")
