@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from PySide import QtCore, QtWidgets
 
-from clients.freecad_panel.api_client import AturbClient
 from clients.freecad_panel.cards import (
     CadDiffCard,
     ConstructResultCard,
@@ -13,6 +12,11 @@ from clients.freecad_panel.cards import (
     ReceiptCard,
     UserBubbleCard,
     WorkingCard,
+)
+from clients.freecad_panel.connect_flow import (
+    apply_connection,
+    fail_connection,
+    fetch_connection,
 )
 from clients.freecad_panel.doc_sync import (
     DocumentSync,
@@ -24,8 +28,6 @@ from clients.freecad_panel.theme import PANEL_QSS, badge_spec
 from clients.freecad_panel.ui_builder import build_panel_ui, export_dxf
 from clients.freecad_panel.view_models import (
     build_diff_card_model,
-    build_pending_resume_model,
-    build_workspace_context,
     construct_result_card,
     flat_pattern_summary,
     format_receipt,
@@ -40,6 +42,7 @@ ELAPSED_TICK_MS = 1000  # starting default
 
 class AturbPanel(QtWidgets.QDockWidget):
     """The ATURB dock panel."""
+
     def __init__(self, parent=None):
         super().__init__("ATURB", parent)
         self.setObjectName(DOCK_OBJECT_NAME)
@@ -61,6 +64,7 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._elapsed_timer.timeout.connect(self._on_elapsed_tick)
         build_panel_ui(self, DEFAULT_PORT)
         self.setStyleSheet(PANEL_QSS)
+
     def _set_badge(self, state):
         label, variant = badge_spec(state)
         self._status_pill.setText(label)
@@ -68,14 +72,17 @@ class AturbPanel(QtWidgets.QDockWidget):
         style = self._status_pill.style()
         style.unpolish(self._status_pill)
         style.polish(self._status_pill)
+
     def _refresh_header(self):
         if self._client is None:
-            self._subtitle.setText("Not connected")
+            text = "Not connected"
         elif self._part_id:
-            self._subtitle.setText(
-                f"{self._part_id} · {self._active_revision or 'no revision'}")
+            text = f"Connected · {self._part_id} · {self._active_revision or 'no revision'}"
         else:
-            self._subtitle.setText("Empty workspace")
+            text = "Connected · empty workspace"
+        self._subtitle.setText(text)
+        self._connection_status.setText(text)
+
     def _refresh_history(self, history):
         self._history.clear()
         active = history.get("active_revision") or ""
@@ -89,18 +96,21 @@ class AturbPanel(QtWidgets.QDockWidget):
             item.setData(QtCore.Qt.UserRole, entry)
             self._history.addItem(item)
         self._history_toggle.setText(f"History ({len(revisions)})")
+
     def _add_card(self, card):
         if self._welcome_card is not None:
             self._welcome_card.hide()
             self._welcome_card = None
         self._feed_layout.insertWidget(self._feed_layout.count() - 1, card)
         QtCore.QTimer.singleShot(0, self._scroll_to_bottom)
+
     def _remove_card(self, card):
         if card is None:
             return
         self._feed_layout.removeWidget(card)
         card.setParent(None)
         card.deleteLater()
+
     def _scroll_to_bottom(self):
         try:
             bar = self._feed_scroll.verticalScrollBar()
@@ -108,20 +118,24 @@ class AturbPanel(QtWidgets.QDockWidget):
                 bar.setValue(bar.maximum())
         except RuntimeError:
             pass
+
     def _start_working(self, label):
         self._stop_working()
         self._elapsed_seconds = 0
         self._working_card = WorkingCard(label)
         self._add_card(self._working_card)
         self._elapsed_timer.start()
+
     def _stop_working(self):
         self._elapsed_timer.stop()
         self._remove_card(self._working_card)
         self._working_card = None
+
     def _on_elapsed_tick(self):
         self._elapsed_seconds += 1
         if self._working_card is not None:
             self._working_card.set_elapsed(self._elapsed_seconds)
+
     def _refresh_flat_pattern(self, manifest):
         summary = flat_pattern_summary(manifest)
         if summary is None:
@@ -130,13 +144,16 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._flat_pattern_label.setText("\n".join(summary.lines))
         self._export_dxf_btn.setEnabled(summary.can_download_dxf)
         self._flat_pattern_bar.setVisible(True)
+
     def _on_export_dxf(self):
         export_dxf(self)
+
     def _set_pending(self, pending_id, instruction=""):
         self._pending_id = pending_id
         self._pending_instruction = instruction
         self._review_bar.setVisible(pending_id is not None)
         self._set_busy(False)
+
     def _set_busy(self, busy):
         self._connect_btn.setEnabled(not busy)
         self._port_spin.setEnabled(not busy)
@@ -148,10 +165,13 @@ class AturbPanel(QtWidgets.QDockWidget):
             not busy and self._client is not None and self._pending_id is None)
         self._approve_btn.setEnabled(not busy and self._pending_id is not None)
         self._reject_btn.setEnabled(not busy and self._pending_id is not None)
+
     def _on_port_toggle(self, checked):
         self._connect_drawer.setVisible(checked)
+
     def _on_history_toggle(self, checked):
         self._history_drawer.setVisible(checked)
+
     def _run_async(self, fn, on_ok, on_err=None):
         if self._active_worker is not None:
             return
@@ -163,14 +183,19 @@ class AturbPanel(QtWidgets.QDockWidget):
         worker.failed.connect(lambda e: self._on_worker_err(e, on_err))
         worker.finished.connect(self._on_worker_finished)
         worker.start()
+
     def _on_worker_ok(self, result, on_ok, on_err):
         try:
             on_ok(result)
         except Exception as exc:
             self._stop_working()
-            self._add_card(ErrorCard(friendly_error(exc)))
-            self._set_badge("error")
+            if on_err is not None:
+                on_err(exc)
+            else:
+                self._add_card(ErrorCard(friendly_error(exc)))
+                self._set_badge("error")
             self._set_busy(False)
+
     def _on_worker_err(self, exc, on_err):
         self._stop_working()
         if on_err is not None:
@@ -180,12 +205,14 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._add_card(ErrorCard(friendly_error(exc)))
         self._set_badge("disconnected" if status == 0 else "error")
         self._set_busy(False)
+
     def _on_worker_finished(self):
         worker = self._active_worker
         self._active_worker = None
         if worker is not None:
             worker.deleteLater()
         self._set_busy(False)
+
     def _download_sheet(self, client, revision_id, payload):
         """Download the sheet render of the pending revision, or nothing.
 
@@ -202,64 +229,19 @@ class AturbPanel(QtWidgets.QDockWidget):
         except Exception:
             return None
         return dest
+
     def _on_connect(self):
+        if self._active_worker is not None:
+            return
         port = self._port_spin.value()
+        self._subtitle.setText("Connecting...")
+        self._connection_status.setText("Connecting...")
         self._set_badge("working")
+        self._run_async(
+            lambda: fetch_connection(self, port),
+            lambda result: apply_connection(self, port, result),
+            lambda exc: fail_connection(self, exc))
 
-        def work():
-            client = AturbClient(port)
-            manifest = client.get_manifest()
-            history = client.get_history()
-            active_id = history.get("active_revision") or ""
-            active_path = candidate_path = None
-            if has_active_part(manifest):
-                active_path = self._doc_sync.next_cache_path(
-                    "active", active_id or "active")
-                client.download("native_file", active_path)
-            pending = history.get("pending_revision")
-            sheet_path = None
-            if pending:
-                candidate_path = self._doc_sync.next_cache_path(
-                    "candidate", pending)
-                client.download_pending("native_file", candidate_path)
-                sheet_path = self._download_sheet(client, pending, history)
-            return {"manifest": manifest, "history": history,
-                    "active_path": active_path, "candidate_path": candidate_path,
-                    "pending_id": pending, "sheet_path": sheet_path}
-
-        def on_ok(result):
-            self._client = AturbClient(port)
-            if result["active_path"]:
-                self._doc_sync.open_active(result["active_path"])
-            if result["candidate_path"]:
-                self._doc_sync.open_candidate(result["candidate_path"])
-            manifest = result["manifest"]
-            history = result["history"]
-            context = build_workspace_context(manifest, history)
-            self._part_id = context.part_id
-            self._active_revision = context.active_revision
-            self._has_part = context.has_part
-            self._refresh_header()
-            self._refresh_history(history)
-            self._port_toggle.setChecked(False)
-            pending = result["pending_id"]
-            if pending:
-                instruction = next(
-                    (str(e.get("instruction") or "") for e in
-                     history.get("revisions") or []
-                     if isinstance(e, dict) and e.get("id") == pending), "")
-                self._remove_card(self._pending_card)
-                self._pending_card = CadDiffCard(build_pending_resume_model(history),
-                                                 render_path=result["sheet_path"])
-                self._add_card(self._pending_card)
-                self._set_pending(pending, instruction)
-                self._set_badge("pending")
-            else:
-                self._set_badge("ready")
-                self._refresh_flat_pattern(manifest)
-                self._set_busy(False)
-
-            self._run_async(work, on_ok)
     def _on_send(self):
         if not self._send_btn.isEnabled():
             return
@@ -351,6 +333,7 @@ class AturbPanel(QtWidgets.QDockWidget):
             self._set_busy(False)
 
         self._run_async(work, on_ok)
+
     def _handle_edit_result(self, result, history, text):
         status = result.get("status")
         if status == "pending":
@@ -378,6 +361,7 @@ class AturbPanel(QtWidgets.QDockWidget):
                 "Edited", str(result.get("revision_id") or ""), text)))
             self._set_badge("ready")
         self._refresh_history(history)
+
     def _handle_generate_result(self, result, history, text):
         status = result.get("status")
         if status == "ok":
@@ -395,6 +379,7 @@ class AturbPanel(QtWidgets.QDockWidget):
                 ErrorCard(f"{result.get('stop_reason', 'error')}: {detail}"))
             self._set_badge("error")
         self._refresh_history(history)
+
     def _decide(self, approve):
         if not self._pending_id:
             return
@@ -429,10 +414,13 @@ class AturbPanel(QtWidgets.QDockWidget):
             self._set_busy(False)
 
         self._run_async(work, on_ok)
+
     def _on_approve(self):
         self._decide(True)
+
     def _on_reject(self):
         self._decide(False)
+
     def _on_rollback(self):
         item = self._history.currentItem()
         if item is None:
@@ -467,6 +455,7 @@ class AturbPanel(QtWidgets.QDockWidget):
             self._set_busy(False)
 
         self._run_async(work, on_ok)
+
     def closeEvent(self, event):
         self._elapsed_timer.stop()
         super().closeEvent(event)

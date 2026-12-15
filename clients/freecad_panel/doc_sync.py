@@ -7,6 +7,7 @@ imports and runs in offline pytest without FreeCAD or Qt installed.
 
 from __future__ import annotations
 
+import traceback
 from pathlib import Path
 
 FIT_VIEW_DELAY_MS = 100  # starting default
@@ -29,6 +30,17 @@ def friendly_error(exc: Exception) -> str:
         return f"Server error ({status}): {message or ''}".rstrip()
     text = str(exc).replace("\n", " ").replace("\r", " ").strip()
     return text or "An unexpected error occurred"
+
+
+def log_exception(context: str, exc: Exception) -> None:
+    """Log a full traceback to the host console when it is available."""
+    details = "".join(traceback.format_exception(
+        type(exc), exc, exc.__traceback__))
+    try:
+        import FreeCAD
+        FreeCAD.Console.PrintError(f"{context}: {details}\n")
+    except Exception:
+        pass
 
 
 def format_history_row(entry: dict, active_id: str) -> str:

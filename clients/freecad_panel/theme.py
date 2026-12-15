@@ -7,8 +7,8 @@ into the rest of the FreeCAD UI.
 
 STATUS_BADGES = {
     "disconnected": ("Disconnected", "muted"),
-    "ready": ("Ready", "ok"),
-    "working": ("Working", "busy"),
+    "ready": ("Connected", "ok"),
+    "working": ("Workspace", "busy"),
     "pending": ("Pending review", "warn"),
     "question": ("Question", "info"),
     "error": ("Error", "err"),

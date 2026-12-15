@@ -97,6 +97,9 @@ def build_panel_ui(panel, default_port: int) -> None:
     row.addWidget(panel._connect_btn)
     row.addStretch(1)
     outer.addLayout(row)
+    panel._connection_status = make_label(
+        "Not connected", "AturbConnectionStatus", wrap=True)
+    outer.addWidget(panel._connection_status)
     outer.addWidget(make_label(NOTICE_TEXT, "AturbNotice", wrap=True))
     panel._connect_drawer = drawer
     layout.addWidget(drawer)
