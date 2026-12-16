@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING
 from clients.viewer.assembly_edit_api import AssemblyEditService
 from clients.viewer.edit_api import EditHandler, EditService, RollbackHandler
 from clients.viewer.generate_api import GenerateHandler, GenerateService
+from clients.viewer.trace_state import LiveTraceBuffer
 from clients.viewer.workspace import WorkspaceError, load_workspace
 
 if TYPE_CHECKING:
@@ -56,19 +57,23 @@ def start_viewer(
     from clients.viewer.server import create_server
 
     workspace = load_workspace(Path(workspace_path))
+    trace_buffer = LiveTraceBuffer()
     handler = (generate_handler if generate_handler is not None
                else GenerateService(config_path=config_path))
     lock = _shared_lock(handler)
-    service = EditService(lock=lock, config_path=config_path)
+    service = EditService(
+        lock=lock, config_path=config_path, trace_buffer=trace_buffer)
     editor = edit_handler if edit_handler is not None else service.edit
     roller = rollback_handler if rollback_handler is not None else service.rollback
     assembly = assembly_edit_service or AssemblyEditService(
         workspace.root, config_path, lock=lock)
-    construct = ConstructService(lock=lock, config_path=config_path)
+    construct = ConstructService(
+        lock=lock, config_path=config_path, trace_buffer=trace_buffer)
     return create_server(
         workspace, port=port, static_dir=static_dir, generate_handler=handler,
         edit_handler=editor, rollback_handler=roller,
-        assembly_edit_service=assembly, construct_handler=construct)
+        assembly_edit_service=assembly, construct_handler=construct,
+        trace_buffer=trace_buffer)
 
 
 def _shared_lock(handler: object) -> threading.Lock:

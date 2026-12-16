@@ -11,6 +11,7 @@ credential of the environment is redacted.
 
 from __future__ import annotations
 
+import re
 import tempfile
 import threading
 from collections.abc import Callable
@@ -20,9 +21,7 @@ from io import BufferedIOBase
 from pathlib import Path
 
 from aturb.agent.config import agent_settings, read_api_key
-from aturb.agent.construct import construct_part
 from aturb.agent.construct_plan import MAX_PLAN_STEPS
-from aturb.agent.generate import PART_ID_RE
 from aturb.agent.model import HttpModelClient
 from aturb.agent.types import ModelClient
 from aturb.config import active_pack, load_config, timeout_s
@@ -50,9 +49,21 @@ NO_CONSTRUCT_HANDLER = "construction is not available"
 BUSY_MESSAGE = "another construction is already running"
 UNANSWERED = "the request could not be answered"
 DEFAULT_PART_ID = "part0001"  # starting default
+PART_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 
 ConstructHandler = Callable[[LoadedWorkspace, dict],
                             tuple[LoadedWorkspace | None, dict]]
+
+construct_part = None  # starting default
+
+
+def _load_construct_part():
+    """Resolve the construction entry point only when a request arrives."""
+    global construct_part
+    if construct_part is None:
+        from aturb.agent.construct import construct_part as implementation
+        construct_part = implementation
+    return construct_part
 
 
 @dataclass(frozen=True)
@@ -137,7 +148,8 @@ class ConstructService:
                  packs_root: Path | None = None,
                  client_factory: Callable[[dict, str],
                                           ModelClient] | None = None,
-                 lock: threading.Lock | None = None) -> None:
+                 lock: threading.Lock | None = None,
+                 trace_buffer=None) -> None:
         """Take the seams the tests replace and the lock the services share."""
         self._config_loader = config_loader
         self._config_path = (Path(config_path)
@@ -146,6 +158,7 @@ class ConstructService:
                             else default_packs_root())
         self._client_factory = client_factory or _default_client_factory
         self._lock = lock if lock is not None else threading.Lock()
+        self._trace_buffer = trace_buffer
 
     def __call__(self, workspace: LoadedWorkspace, options: dict
                  ) -> tuple[LoadedWorkspace | None, dict]:
@@ -186,7 +199,7 @@ class ConstructService:
         with tempfile.TemporaryDirectory(prefix="aturb-construct-") as staging:
             staging_root = Path(staging)
             try:
-                result = construct_part(
+                result = _load_construct_part()(
                     options["prompt"], options["part_id"], staging_root, client,
                     runner, settings, manifests[name], timeout_s=seconds,
                     render_views=options["render_views"],

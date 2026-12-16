@@ -369,6 +369,122 @@ body {
   margin-top: 6px;
   color: var(--accent);
 }
+#trace-drawer > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.trace-summary {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.trace-list {
+  display: grid;
+  gap: 5px;
+  margin-top: 9px;
+}
+.trace-row {
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #f8fafc;
+  font-size: 11px;
+}
+.trace-row > summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 6px 7px;
+  cursor: pointer;
+  list-style: none;
+}
+.trace-row > summary::-webkit-details-marker {
+  display: none;
+}
+.trace-status,
+.trace-phase {
+  flex: 0 0 auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 9px;
+  text-transform: uppercase;
+}
+.trace-status {
+  background: #e2f2e9;
+  color: var(--ok);
+}
+.trace-running {
+  background: #e4eefb;
+  color: var(--accent);
+}
+.trace-warn {
+  background: #fdf1dc;
+  color: #8a5a12;
+}
+.trace-error {
+  background: #f8e6e6;
+  color: var(--error);
+}
+.trace-phase {
+  background: #eceff3;
+  color: var(--muted);
+}
+.trace-title {
+  flex: 1 1 130px;
+  overflow-wrap: anywhere;
+}
+.trace-meta {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 10px;
+}
+.trace-inspector {
+  padding: 0 7px 7px;
+  border-top: 1px solid var(--line);
+}
+.trace-payload-label {
+  margin: 8px 0 4px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+.trace-prompt,
+.trace-response,
+.trace-metrics {
+  max-height: 240px;
+  margin: 0;
+  padding: 7px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.trace-copy {
+  margin-top: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--accent);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+}
 @media (max-width: 900px) {
   .app {
     flex-direction: column;

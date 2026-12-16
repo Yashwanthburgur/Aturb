@@ -532,6 +532,9 @@
         steps.removeChild(steps.firstChild);
       }
     }
+    if (global.AturbTrace) {
+      global.AturbTrace.start();
+    }
     fetch("/api/construct", {
       method: "POST",
       headers: {
@@ -592,6 +595,11 @@
           );
           status.className = "error-text";
           status.hidden = false;
+        }
+      })
+      .finally(function () {
+        if (global.AturbTrace) {
+          global.AturbTrace.stop();
         }
       });
   }

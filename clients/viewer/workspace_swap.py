@@ -17,7 +17,7 @@ import tempfile
 from pathlib import Path
 
 MANAGED_FILES = ("result.toml", "history.toml", "construct_result.toml",
-                 "plan.toml")
+                 "plan.toml", "trace.jsonl")
 MANAGED_DIRS = ("revisions", "project", "renders")
 
 INCOMING_PREFIX = ".aturb-incoming-"
@@ -69,10 +69,14 @@ def replace_managed_entries(workspace: Path, staged: Path,
             if source.is_dir():
                 shutil.copytree(source, incoming / name)
         for name in names:
+            if name == "trace.jsonl" and not (staged / name).is_file():
+                continue
             current = workspace / name
             if current.exists() or current.is_symlink():
                 os.replace(current, backup / name)
         for name in names:
+            if name == "trace.jsonl" and not (staged / name).is_file():
+                continue
             source = incoming / name
             if source.exists():
                 _move(source, workspace / name)
@@ -81,6 +85,8 @@ def replace_managed_entries(workspace: Path, staged: Path,
         for path in placed:
             _remove(path)
         for name in names:
+            if name == "trace.jsonl" and not (staged / name).is_file():
+                continue
             saved = backup / name
             if saved.exists() or saved.is_symlink():
                 _move(saved, workspace / name)

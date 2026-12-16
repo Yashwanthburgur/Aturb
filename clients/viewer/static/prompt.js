@@ -35,9 +35,188 @@
   var mode = MODE_NEW;
   var busy = false;
   var pending = false;
+  var traceTimer = null;
+  var traceSeq = 0;
+  var traceCount = 0;
+  var traceActive = false;
+  var traceDuration = 0;
 
   function byId(id) {
     return document.getElementById(id);
+  }
+
+  function traceText(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) {
+      node.className = className;
+    }
+    node.textContent = text;
+    return node;
+  }
+
+  function traceDurationText(ms) {
+    if (ms === null || ms === undefined) {
+      return "";
+    }
+    return ms >= 1000 ? (ms / 1000).toFixed(1) + "s" : String(ms) + "ms";
+  }
+
+  function traceCopyButton(parent, prompt) {
+    var copy = traceText("button", "trace-copy", "Copy prompt");
+    copy.type = "button";
+    copy.addEventListener("click", function () {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(prompt).catch(function () {});
+      }
+    });
+    parent.appendChild(copy);
+  }
+
+  function tracePayload(parent, payload) {
+    var data = payload || {};
+    if (data.prompt_text) {
+      parent.appendChild(traceText("h4", "trace-payload-label", "Prompt sent"));
+      parent.appendChild(
+        traceText("pre", "trace-prompt", String(data.prompt_text)),
+      );
+      traceCopyButton(parent, String(data.prompt_text));
+    }
+    if (data.response_preview) {
+      parent.appendChild(
+        traceText("h4", "trace-payload-label", "Response preview"),
+      );
+      parent.appendChild(
+        traceText("pre", "trace-response", String(data.response_preview)),
+      );
+    }
+    var metrics = {};
+    Object.keys(data).forEach(function (key) {
+      if (key !== "prompt_text" && key !== "response_preview") {
+        metrics[key] = data[key];
+      }
+    });
+    if (Object.keys(metrics).length) {
+      parent.appendChild(
+        traceText("h4", "trace-payload-label", "Build / verify / step payload"),
+      );
+      parent.appendChild(
+        traceText("pre", "trace-metrics", JSON.stringify(metrics, null, 2)),
+      );
+    }
+  }
+
+  function traceRow(event) {
+    var payload = event.payload || {};
+    var row = document.createElement("details");
+    row.className = "trace-row";
+    var summary = document.createElement("summary");
+    summary.appendChild(
+      traceText(
+        "span",
+        "trace-status trace-" + event.status,
+        String(event.status || "ok"),
+      ),
+    );
+    summary.appendChild(
+      traceText("span", "trace-phase", String(event.phase || "system")),
+    );
+    summary.appendChild(
+      traceText(
+        "span",
+        "trace-title",
+        String(event.title || event.kind || "event"),
+      ),
+    );
+    var meta = traceDurationText(event.duration_ms);
+    if (
+      payload.input_tokens !== undefined ||
+      payload.output_tokens !== undefined
+    ) {
+      meta +=
+        (meta ? " · " : "") +
+        String(payload.input_tokens || 0) +
+        "/" +
+        String(payload.output_tokens || 0) +
+        " tokens";
+    }
+    if (meta) {
+      summary.appendChild(traceText("span", "trace-meta", meta));
+    }
+    row.appendChild(summary);
+    var inspector = document.createElement("div");
+    inspector.className = "trace-inspector";
+    tracePayload(inspector, payload);
+    row.appendChild(inspector);
+    return row;
+  }
+
+  function traceRender(body) {
+    var list = byId("trace-list");
+    if (!list || !body) {
+      return;
+    }
+    if (traceActive && !body.in_progress && traceCount === 0) {
+      return;
+    }
+    var events = Array.isArray(body.events) ? body.events : [];
+    events.forEach(function (event) {
+      list.appendChild(traceRow(event));
+      traceCount += 1;
+      if (event.kind === "run_done" && event.duration_ms) {
+        traceDuration = event.duration_ms;
+      }
+    });
+    traceSeq = Math.max(traceSeq, Number(body.latest_seq) || 0);
+    var summary = byId("trace-summary");
+    if (summary) {
+      var text = traceActive
+        ? "Running · " + traceCount + " events"
+        : traceCount
+          ? "Last run · " + traceCount + " events"
+          : "No runs yet";
+      if (!traceActive && traceDuration) {
+        text += " · " + traceDurationText(traceDuration);
+      }
+      summary.textContent = text;
+    }
+  }
+
+  function traceLoad() {
+    fetch("/api/trace?after=" + traceSeq + "&include_prompts=1", {
+      headers: { Accept: "application/json" },
+    })
+      .then(function (response) {
+        return response.json();
+      })
+      .then(traceRender)
+      .catch(function () {});
+  }
+
+  function traceStart() {
+    var list = byId("trace-list");
+    if (list) {
+      while (list.firstChild) {
+        list.removeChild(list.firstChild);
+      }
+    }
+    traceSeq = 0;
+    traceCount = 0;
+    traceDuration = 0;
+    traceActive = true;
+    if (traceTimer) {
+      clearInterval(traceTimer);
+    }
+    traceLoad();
+    traceTimer = setInterval(traceLoad, 1000);
+  }
+
+  function traceStop() {
+    traceActive = false;
+    if (traceTimer) {
+      clearInterval(traceTimer);
+      traceTimer = null;
+    }
+    traceLoad();
   }
 
   function build() {
@@ -214,6 +393,9 @@
   function submitGenerate(requirement) {
     setBusy(true);
     setStatus("Generating...", false);
+    if (global.AturbTrace) {
+      global.AturbTrace.start();
+    }
     post("/api/generate", { requirement: requirement })
       .then(function (result) {
         setBusy(false);
@@ -237,38 +419,61 @@
       .catch(function (error) {
         setBusy(false);
         setStatus(String(error && error.message ? error.message : error), true);
+      })
+      .finally(function () {
+        if (global.AturbTrace) {
+          global.AturbTrace.stop();
+        }
       });
   }
 
   function submitEdit(instruction) {
     setBusy(true);
     setStatus("Editing...", false);
+    if (global.AturbTrace) {
+      global.AturbTrace.start();
+    }
     post("/api/edit", { instruction: instruction })
       .then(function (result) {
         setBusy(false);
         var body = result.body || {};
         if (!result.ok || !body.revision_id) {
-          setStatus(body.error || "the request answered " + result.status, true);
+          setStatus(
+            body.error || "the request answered " + result.status,
+            true,
+          );
           return;
         }
         if (body.status === "pending") {
-          setStatus("Revision " + body.revision_id + " waits for approval.", false);
+          setStatus(
+            "Revision " + body.revision_id + " waits for approval.",
+            false,
+          );
           var approval = global.AturbApproval;
-          if (approval) { approval.show(body.revision_id, body.report_text); }
+          if (approval) {
+            approval.show(body.revision_id, body.report_text);
+          }
           var history = global.AturbHistory;
-          if (history) { history.reload(); }
+          if (history) {
+            history.reload();
+          }
           return;
         }
         if (body.promoted) {
           setStatus(
-            "Revision " + body.active_revision + " active (" +
-            (body.stop_reason || "no reason") + ")",
+            "Revision " +
+              body.active_revision +
+              " active (" +
+              (body.stop_reason || "no reason") +
+              ")",
             false,
           );
         } else {
           setStatus(
-            "Edit failed (" + body.revision_id + ") — active part kept at " +
-            (body.active_revision || "the last verified revision"),
+            "Edit failed (" +
+              body.revision_id +
+              ") — active part kept at " +
+              (body.active_revision || "the last verified revision"),
             true,
           );
         }
@@ -277,6 +482,11 @@
       .catch(function (error) {
         setBusy(false);
         setStatus(String(error && error.message ? error.message : error), true);
+      })
+      .finally(function () {
+        if (global.AturbTrace) {
+          global.AturbTrace.stop();
+        }
       });
   }
 
@@ -285,10 +495,20 @@
     refreshAvailability();
   }
 
-  global.AturbPrompt = { refresh: refreshAvailability, setPending: setPending, status: setStatus };
+  global.AturbPrompt = {
+    refresh: refreshAvailability,
+    setPending: setPending,
+    status: setStatus,
+  };
+  global.AturbTrace = { start: traceStart, stop: traceStop, reload: traceLoad };
   if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", build);
   } else {
     build();
+  }
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", traceLoad);
+  } else {
+    traceLoad();
   }
 })(window);

@@ -31,6 +31,7 @@ from clients.viewer.generate_api import (
     run_generation,
 )
 from clients.viewer.pending_files import render_names
+from clients.viewer.trace_state import run_traced, trace_response
 from clients.viewer.workspace import (
     LoadedWorkspace,
     WorkspaceError,
@@ -49,6 +50,7 @@ GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
 CONSTRUCT_PATH = "/api/construct"
+TRACE_PATH = "/api/trace"
 ROLLBACK_PATH = "/api/rollback"
 APPROVE_PATH = "/api/approve"
 REJECT_PATH = "/api/reject"
@@ -112,6 +114,10 @@ def _get_history(handler: ViewerHandler) -> None:
     handler._send_json(200, read_history_payload(handler.viewer.workspace))
 
 
+def _get_trace(handler: ViewerHandler) -> None:
+    trace_response(handler)
+
+
 def _get_assembly_history(handler: ViewerHandler) -> None:
     handler._send_json(200, assembly_edit_api.read_assembly_history_payload(
         handler.viewer.assembly_edit_service))
@@ -145,6 +151,7 @@ GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     "/": _get_index,
     "/api/manifest": _get_manifest,
     HISTORY_PATH: _get_history,
+    TRACE_PATH: _get_trace,
     ASSEMBLY_HISTORY_PATH: _get_assembly_history,
     "/api/mesh": _get_mesh,
     FLAT_PATTERN_PATH: _get_flat_pattern,
@@ -188,7 +195,8 @@ def _post_generate(handler: ViewerHandler) -> None:
     requirement = read_requirement(
         handler.headers, handler.rfile, handler.viewer.bound_port,
         handler.viewer.generate_handler)
-    outcome = run_generation(handler.viewer.generate_handler, requirement)
+    outcome = run_traced(handler.viewer, run_generation,
+                         handler.viewer.generate_handler, requirement)
     _finish_outcome(handler, outcome)
 
 
@@ -196,8 +204,8 @@ def _post_edit(handler: ViewerHandler) -> None:
     instruction = read_edit_instruction(
         handler.headers, handler.rfile, handler.viewer.bound_port,
         handler.viewer.edit_handler)
-    outcome = run_edit(
-        handler.viewer.edit_handler, handler.viewer.workspace, instruction)
+    outcome = run_traced(handler.viewer, run_edit,
+                         handler.viewer.edit_handler, handler.viewer.workspace, instruction)
     _finish_outcome(handler, outcome)
 
 
@@ -205,8 +213,8 @@ def _post_construct(handler: ViewerHandler) -> None:
     options = read_construct_request(
         handler.headers, handler.rfile, handler.viewer.bound_port,
         handler.viewer.construct_handler)
-    outcome = run_construct(
-        handler.viewer.construct_handler, handler.viewer.workspace, options)
+    outcome = run_traced(handler.viewer, run_construct,
+                         handler.viewer.construct_handler, handler.viewer.workspace, options)
     _finish_outcome(handler, outcome)
 
 

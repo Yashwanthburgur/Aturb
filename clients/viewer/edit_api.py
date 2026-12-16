@@ -191,7 +191,7 @@ class EditService:
                  packs_root: Path | None = None,
                  client_factory: Callable[[dict, str],
                                           ModelClient] | None = None,
-                 lock: threading.Lock | None = None) -> None:
+                 lock: threading.Lock | None = None, trace_buffer=None) -> None:
         """Take the seams the tests replace and the lock the services share."""
         self._config_loader = config_loader
         self._config_path = (Path(config_path)
@@ -200,6 +200,7 @@ class EditService:
                             else default_packs_root())
         self._client_factory = client_factory or _default_client_factory
         self._lock = lock if lock is not None else threading.Lock()
+        self._trace_buffer = trace_buffer
 
     def edit(self, workspace: LoadedWorkspace, instruction: str
              ) -> tuple[LoadedWorkspace | None, dict]:

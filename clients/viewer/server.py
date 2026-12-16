@@ -32,6 +32,7 @@ from clients.viewer.pending_files import (
     resolve_render,
 )
 from clients.viewer.routes import ASSET_MISSING
+from clients.viewer.trace_state import LiveTraceBuffer
 from clients.viewer.workspace import (
     DECLARED_ARTIFACT_KINDS,
     ArtifactMissingError,
@@ -330,7 +331,8 @@ class ViewerServer(ThreadingHTTPServer):
                  edit_handler: EditHandler | None = None,
                  rollback_handler: RollbackHandler | None = None,
                  assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
-                 construct_handler: ConstructHandler | None = None):
+                 construct_handler: ConstructHandler | None = None,
+                 trace_buffer: LiveTraceBuffer | None = None):
         """Bind the server to the loopback address."""
         self._state_lock = threading.RLock()
         self.workspace = workspace
@@ -343,6 +345,12 @@ class ViewerServer(ThreadingHTTPServer):
         self.reject_handler = service_method(edit_handler, "reject")
         self.assembly_edit_service = assembly_edit_service
         self.construct_handler = construct_handler
+        if trace_buffer is None:
+            trace_buffer = getattr(construct_handler, "_trace_buffer", None)
+        if trace_buffer is None:
+            trace_buffer = getattr(
+                getattr(edit_handler, "__self__", None), "_trace_buffer", None)
+        self.trace_buffer = trace_buffer or LiveTraceBuffer()
         super().__init__((_check_loopback(host), port), ViewerHandler)
 
     @property
@@ -372,6 +380,7 @@ def create_server(
     rollback_handler: RollbackHandler | None = None,
     assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
     construct_handler: ConstructHandler | None = None,
+    trace_buffer: LiveTraceBuffer | None = None,
 ) -> ViewerServer:
     """Bind the viewer server to the loopback address and return it.
 
@@ -383,7 +392,7 @@ def create_server(
             f"the port must be between 0 and {MAX_PORT}, got {chosen}")
     return ViewerServer(workspace, chosen, static_dir, host, generate_handler,
                         edit_handler, rollback_handler, assembly_edit_service,
-                        construct_handler)
+                        construct_handler, trace_buffer)
 
 
 def serve_in_thread(server: ViewerServer) -> threading.Thread:
