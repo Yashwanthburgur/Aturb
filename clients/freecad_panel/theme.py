@@ -386,6 +386,11 @@ PANEL_QSS = """
     border: 1px solid #2b3340;
     border-radius: 4px;
 }
+#AturbDockPanel #AturbTracePlaceholder {
+    color: #8b98a9;
+    font-size: 11px;
+    padding: 6px 4px;
+}
 #AturbDockPanel QFrame#AturbTraceRow {
     background: #1a2029;
     border: 1px solid #27303d;

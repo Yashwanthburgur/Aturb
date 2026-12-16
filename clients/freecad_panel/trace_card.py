@@ -11,6 +11,8 @@ from clients.freecad_panel.view_models import (
 from clients.freecad_panel.worker import CallWorker
 
 TRACE_POLL_MS = 1000  # starting default
+TRACE_PLACEHOLDER = ("No trace events yet — run Edit, Generate, or Construct "
+                     "to inspect prompts and steps.")
 
 
 class ActivityTraceCard(QtWidgets.QFrame):
@@ -29,8 +31,12 @@ class ActivityTraceCard(QtWidgets.QFrame):
         self._header = QtWidgets.QPushButton("Agent Trace")
         self._header.setObjectName("AturbTraceHeader")
         self._header.setCheckable(True)
-        self._header.setChecked(False)
+        self._header.setChecked(True)
         layout.addWidget(self._header)
+        self._placeholder = QtWidgets.QLabel(TRACE_PLACEHOLDER)
+        self._placeholder.setObjectName("AturbTracePlaceholder")
+        self._placeholder.setWordWrap(True)
+        layout.addWidget(self._placeholder)
         self._body = QtWidgets.QScrollArea()
         self._body.setObjectName("AturbTraceScroll")
         self._body.setWidgetResizable(True)
@@ -42,8 +48,11 @@ class ActivityTraceCard(QtWidgets.QFrame):
         self._rows_layout.setSpacing(4)
         self._body.setWidget(container)
         self._body.setVisible(False)
-        self._header.toggled.connect(self._body.setVisible)
+        self._header.toggled.connect(self._on_toggled)
         layout.addWidget(self._body)
+
+    def _on_toggled(self, checked: bool) -> None:
+        self._body.setVisible(checked and bool(self._events))
 
     def clear(self) -> None:
         self._events = []
@@ -57,6 +66,8 @@ class ActivityTraceCard(QtWidgets.QFrame):
                 widget.deleteLater()
         self._rows_layout.addStretch(1)
         self._header.setText("Agent Trace")
+        self._placeholder.setVisible(True)
+        self._body.setVisible(False)
 
     def apply_payload(self, payload: dict) -> None:
         if not isinstance(payload, dict):
@@ -77,6 +88,9 @@ class ActivityTraceCard(QtWidgets.QFrame):
             self._events.append(event)
             self._add_row(event)
             self._seq = seq
+        if self._events:
+            self._placeholder.setVisible(False)
+            self._body.setVisible(self._header.isChecked())
         self._header.setText("Agent Trace · " + trace_header(
             self._events, bool(payload.get("in_progress"))))
 
@@ -143,6 +157,7 @@ class TracePollController(QtCore.QObject):
         self._closed = False
         self._seen_live = False
         self._seq = 0
+        self._refresh_pending = False
         self._timer = QtCore.QTimer(self)
         self._timer.setInterval(TRACE_POLL_MS)
         self._timer.timeout.connect(self.poll)
@@ -167,6 +182,9 @@ class TracePollController(QtCore.QObject):
 
     def refresh(self) -> None:
         self._active = False
+        if self._in_flight:
+            self._refresh_pending = True
+            return
         self.poll()
 
     def poll(self) -> None:
@@ -201,6 +219,9 @@ class TracePollController(QtCore.QObject):
         self._in_flight = False
         if worker is not None:
             worker.deleteLater()
+        if self._refresh_pending:
+            self._refresh_pending = False
+            self.poll()
 
     def stop(self) -> None:
         self._active = False
