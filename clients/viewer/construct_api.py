@@ -192,6 +192,11 @@ class ConstructService:
             client = self._client_factory(settings, api_key)
             client = SafeModelClient(
                 client, configured_secrets(settings) + (api_key,))
+            from aturb.agent.config import configured_critic
+            critic_client, critic_options = configured_critic(cfg)
+            if critic_client is not None:
+                critic_client = SafeModelClient(
+                    critic_client, configured_secrets(critic_options))
         except ApiError:
             raise
         except Exception as exc:
@@ -202,7 +207,8 @@ class ConstructService:
                 result = _load_construct_part()(
                     options["prompt"], options["part_id"], staging_root, client,
                     runner, settings, manifests[name], timeout_s=seconds,
-                    render_views=options["render_views"],
+                    render_views=options["render_views"], critic_client=critic_client,
+                    critic_settings=critic_options,
                     max_steps=options["max_steps"], plan_only=options["plan_only"])
             except Exception as exc:
                 raise ApiError(422, sanitize_message(

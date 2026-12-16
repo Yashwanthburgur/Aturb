@@ -23,6 +23,12 @@ def add_construct_parser(subparsers) -> None:
     parser.add_argument("--plan-file", type=Path, default=None)
     parser.add_argument("--max-steps", type=int, default=MAX_PLAN_STEPS)
     parser.add_argument("--no-render", action="store_true")
+    critic = parser.add_mutually_exclusive_group()
+    critic.add_argument("--critic", dest="critic", action="store_true",
+                        help="enable visual review using the configured vision fallback")
+    critic.add_argument("--no-critic", dest="critic", action="store_false",
+                        help="disable visual review and critic-driven repair")
+    parser.set_defaults(critic=None)
 
 
 def run_construct_command(args, cfg, packs_root, client_factory) -> int:
@@ -49,13 +55,20 @@ def run_construct_command(args, cfg, packs_root, client_factory) -> int:
             raise PackError(f"unknown pack {name!r}")
         runner = load_runner(name, cfg, packs_root)
         client = client_factory(settings)
+        critic_client = None
+        critic_options = {}
+        if not args.plan_only and getattr(args, "critic", None) is not False:
+            from aturb.agent.config import configured_critic
+            critic_client, critic_options = configured_critic(
+                cfg, explicit=getattr(args, "critic", None) is True)
         from aturb.agent.construct import construct_part
         result = construct_part(
             requirement, args.part_id, Path(
                 args.out), client, runner, settings,
             manifests[name], plan=plan, plan_only=args.plan_only,
             timeout_s=timeout_s(cfg), render_views=not args.no_render,
-            max_steps=args.max_steps)
+            max_steps=args.max_steps, critic_client=critic_client,
+            critic_settings=critic_options)
     except (AgentError, ConfigError, PackError, OSError, ValueError) as exc:
         print(str(exc))
         return 2

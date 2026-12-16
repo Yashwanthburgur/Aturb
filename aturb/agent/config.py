@@ -52,6 +52,15 @@ DEFAULTS: dict[str, object] = {
     "stream": True,  # starting default
 }
 
+
+CRITIC_DEFAULTS: dict[str, object] = {
+    "enabled": True,  # starting default
+    "auto_repair": True,  # starting default; Phase 22 live gate passed
+    "max_repairs_per_step": 1,  # starting default
+    "construction_budget_factor": 1.0,  # starting default
+}
+
+
 LOOP_LIMITS = (
     "max_attempts", "max_total_cost_usd", "max_total_input_tokens",
     "max_total_output_tokens",
@@ -133,6 +142,56 @@ def _reasoning_effort(value: object) -> str:
     return stripped
 
 
+def critic_settings(cfg: dict) -> dict:
+    """Return validated bounded-critic options from ``[agent.critic]``."""
+    agent = cfg.get("agent", {})
+    if not isinstance(agent, dict):
+        raise AgentError(
+            "the 'agent' section of the configuration is not a table")
+    section = agent.get("critic", {})
+    if not isinstance(section, dict):
+        raise AgentError(
+            "the 'agent.critic' section of the configuration is not a table")
+    settings = dict(CRITIC_DEFAULTS)
+    for key in CRITIC_DEFAULTS:
+        if key in section:
+            settings[key] = section[key]
+    for key in ("enabled", "auto_repair"):
+        if not isinstance(settings[key], bool):
+            raise AgentError(f"the critic setting {key!r} must be a boolean")
+    repairs = settings["max_repairs_per_step"]
+    if isinstance(repairs, bool) or not isinstance(repairs, int) or not 0 <= repairs <= 1:
+        raise AgentError(
+            "the critic setting 'max_repairs_per_step' must be 0 or 1")
+    factor = settings["construction_budget_factor"]
+    if isinstance(factor, bool) or not isinstance(factor, (int, float)) or factor <= 0:
+        raise AgentError(
+            "the critic setting 'construction_budget_factor' must be positive")
+    return settings
+
+
+def has_explicit_vision_config(cfg: dict) -> bool:
+    """True when a non-empty vision model, provider or endpoint is explicit."""
+    agent = cfg.get("agent", {})
+    vision = agent.get("vision", {}) if isinstance(agent, dict) else {}
+    if not isinstance(vision, dict):
+        return False
+    return any(key in vision and str(vision[key]).strip()
+               for key in ("model", "provider", "base_url"))
+
+
+def configured_critic(cfg: dict, *, explicit: bool = False):
+    """Return an optional vision client and its merged role/critic settings."""
+    options = critic_settings(cfg)
+    if explicit:
+        options["enabled"] = True
+    if not options["enabled"] or not (explicit or has_explicit_vision_config(cfg)):
+        return None, options
+    from aturb.agent.model import vision_client_from_config
+    client = vision_client_from_config(cfg)
+    return client, {**vision_settings(cfg), **options}
+
+
 VISION_KEYS = (
     "provider",
     "model",
@@ -165,7 +224,8 @@ def vision_settings(cfg: dict) -> dict:
     if not isinstance(vision, dict):
         raise AgentError(
             "the 'agent.vision' section of the configuration is not a table")
-    merged = {key: value for key, value in section.items() if key != "vision"}
+    merged = {key: value for key, value in section.items()
+              if key not in {"vision", "critic"}}
     for key in VISION_KEYS:
         if key in vision:
             merged[key] = vision[key]

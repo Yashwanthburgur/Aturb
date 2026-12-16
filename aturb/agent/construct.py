@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import shutil
-from dataclasses import dataclass
 from pathlib import Path
 
+from aturb.agent.construct_critic import evaluate_step_critic
 from aturb.agent.construct_plan import (
     MAX_PLAN_STEPS,
     ConstructionPlan,
@@ -13,10 +12,12 @@ from aturb.agent.construct_plan import (
     plan_construction,
     save_plan,
 )
+from aturb.agent.construct_types import ConstructResult, ConstructStepRecord
+from aturb.agent.construct_types import _sync_workspace as sync_workspace
+from aturb.agent.construct_types import finish_construct_result as _finish
 from aturb.agent.edit import edit_part
 from aturb.agent.generate import generate_part
 from aturb.agent.generate_cli import write_generate_manifest
-from aturb.agent.record import toml_string
 from aturb.agent.revisions import (
     MANIFEST_FILE_NAME,
     active_revision_dir,
@@ -26,51 +27,14 @@ from aturb.agent.revisions import (
     read_part_source,
 )
 from aturb.agent.trace import TraceRecorder
-from aturb.workspace.io import atomic_write_text
-
-
-@dataclass(frozen=True)
-class ConstructStepRecord:
-    step_id: str
-    title: str
-    status: str
-    revision_id: str
-    attempts: int
-    input_tokens: int
-    output_tokens: int
-    final_output_tokens: int
-    output_tokens_ratio: float
-    source_lines: int
-    cost_usd: float
-    stop_reason: str
-    error: str = ""
-
-
-@dataclass(frozen=True)
-class ConstructResult:
-    part_id: str
-    status: str
-    passed: bool
-    steps_completed: int
-    total_steps: int
-    failed_step: str
-    active_revision: str
-    stop_reason: str
-    error: str
-    plan: ConstructionPlan | None
-    steps: tuple[ConstructStepRecord, ...]
-    input_tokens: int
-    output_tokens: int
-    cost_usd: float
-    workspace_dir: Path
-    result_file: Path
 
 
 def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
                    runner, settings: dict, pack, *,
                    plan: ConstructionPlan | None = None, plan_only: bool = False,
                    timeout_s: int = 60, render_views: bool = True,
-                   max_steps: int = MAX_PLAN_STEPS,
+                   max_steps: int = MAX_PLAN_STEPS, critic_client=None,
+                   critic_settings: dict | None = None,
                    trace: TraceRecorder | None = None) -> ConstructResult:
     """Plan and build one part, stopping at the first unverified step."""
     workspace = Path(workspace_dir)
@@ -83,7 +47,8 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
         result = _construct_part(
             requirement, part_id, workspace, client, runner, settings, pack,
             plan=plan, plan_only=plan_only, timeout_s=timeout_s,
-            render_views=render_views, max_steps=max_steps, trace=recorder)
+            render_views=render_views, max_steps=max_steps,
+            critic_client=critic_client, critic_settings=critic_settings, trace=recorder)
         scope["status"] = "ok" if result.passed else "error"
         scope["title"] = f"Construction {result.status}"
         scope["payload"] = {"steps_completed": result.steps_completed,
@@ -96,8 +61,10 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
                     runner, settings: dict, pack, *,
                     plan: ConstructionPlan | None = None, plan_only: bool = False,
                     timeout_s: int = 60, render_views: bool = True,
-                    max_steps: int = MAX_PLAN_STEPS, trace) -> ConstructResult:
+                    max_steps: int = MAX_PLAN_STEPS, critic_client=None,
+                    critic_settings: dict | None = None, trace) -> ConstructResult:
     settings = dict(settings)
+    critic_options = dict(critic_settings or {})
     settings["render_views"] = render_views
     totals = [0, 0, 0.0]
     if plan is None:
@@ -117,6 +84,7 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
                                          "instruction": step.instruction,
                                          "verify_focus": step.verify_focus}
                                         for step in plan.steps]})
+    assert plan is not None
     save_plan(plan, workspace / "plan.toml")
     if plan_only:
         return _finish(part_id, workspace, "planned", True, 0, len(plan.steps),
@@ -141,8 +109,15 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
                        generated.stop_reason, generated.error, plan, records, totals)
     history = ensure_history(workspace)
     completed = 1
-    records.append(_record(first, generated, settings, workspace,
-                           revision_id=history.active_revision))
+    outcome = evaluate_step_critic(
+        requirement, first, workspace, generated, client=client,
+        critic_client=critic_client, runner=runner, settings=settings, pack=pack,
+        timeout_s=timeout_s, options=critic_options, totals=totals, trace=trace,
+        step_index=1)
+    records.append(_record(
+        first, outcome.generated or generated, settings, workspace,
+        revision_id=outcome.revision_id or history.active_revision,
+        critic=outcome.record))
 
     for index, step in enumerate(plan.steps[1:], start=1):
         trace.record("construct", "step_start",
@@ -174,6 +149,15 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
                            len(plan.steps), step.step_id, edited.active_revision,
                            generated.stop_reason, edited.error or generated.error,
                            plan, records, totals)
+        outcome = evaluate_step_critic(
+            requirement, step, workspace, generated, client=client,
+            critic_client=critic_client, runner=runner, settings=settings, pack=pack,
+            timeout_s=timeout_s, options=critic_options, totals=totals, trace=trace,
+            step_index=index + 1)
+        records[-1] = _record(
+            step, outcome.generated or generated, settings, workspace,
+            revision_id=outcome.revision_id or edited.revision_id,
+            status=edited.status, error=edited.error, critic=outcome.record)
         completed += 1
     return _finish(part_id, workspace, "ok", True, completed, len(plan.steps),
                    "", _active(workspace), "built", "", plan, records, totals)
@@ -222,14 +206,15 @@ def _step_edit_instruction(plan: ConstructionPlan, index: int) -> str:
 
 
 def _record(step: ConstructionStep, generated, settings: dict, workspace: Path,
-            *, revision_id: str = "", status: str = "", error: str = ""):
+            *, revision_id: str = "", status: str = "", error: str = "",
+            critic: dict | None = None):
     cap = int(settings.get("max_output_tokens", 0) or 0)
     final = int(generated.final_output_tokens or 0)
     return ConstructStepRecord(
         step.step_id, step.title, status or generated.status, revision_id,
         generated.attempts, generated.input_tokens, generated.output_tokens,
         final, final / cap if cap else 0.0, _source_lines(workspace),
-        generated.cost_usd, generated.stop_reason, error or generated.error)
+        generated.cost_usd, generated.stop_reason, error or generated.error, critic)
 
 
 def _source_lines(workspace: Path) -> int:
@@ -239,6 +224,11 @@ def _source_lines(workspace: Path) -> int:
         return len(read_part_source(revision, manifest).splitlines())
     except Exception:
         return 0
+
+
+def _sync_workspace(workspace: Path) -> None:
+    """Preserve the original private forwarding seam for existing callers."""
+    sync_workspace(workspace)
 
 
 def _active(workspace: Path) -> str:
@@ -252,48 +242,3 @@ def _add(totals: list, input_tokens: int, output_tokens: int, cost: float) -> No
     totals[0] += input_tokens
     totals[1] += output_tokens
     totals[2] += cost
-
-
-def _sync_workspace(workspace: Path) -> None:
-    """Mirror the active verified revision at the workspace root for scoring."""
-    try:
-        revision = active_revision_dir(workspace)
-    except Exception:
-        return
-    shutil.copy2(revision / MANIFEST_FILE_NAME, workspace / MANIFEST_FILE_NAME)
-    for name in ("project", "renders"):
-        source = revision / name
-        target = workspace / name
-        shutil.rmtree(target, ignore_errors=True)
-        if source.is_dir():
-            shutil.copytree(source, target)
-
-
-def _finish(part_id: str, workspace: Path, status: str, passed: bool,
-            completed: int, total: int, failed: str, active: str, reason: str,
-            error: str, plan: ConstructionPlan | None,
-            records: list[ConstructStepRecord], totals: list) -> ConstructResult:
-    _sync_workspace(workspace)
-    result = ConstructResult(
-        part_id, status, passed, completed, total, failed, active, reason, error,
-        plan, tuple(records), totals[0], totals[1], totals[2], workspace,
-        workspace / "construct_result.toml")
-    lines = [f"part_id = {toml_string(part_id)}", f"status = {toml_string(status)}",
-             f"passed = {str(passed).lower()}", f"steps_completed = {completed}",
-             f"total_steps = {total}", f"failed_step = {toml_string(failed)}",
-             f"active_revision = {toml_string(active)}",
-             f"stop_reason = {toml_string(reason)}", f"error = {toml_string(error)}",
-             f"input_tokens = {totals[0]}", f"output_tokens = {totals[1]}",
-             f"cost_usd = {totals[2]!r}"]
-    for record in records:
-        lines.extend(["", "[[steps]]"])
-        for key, value in record.__dict__.items():
-            if isinstance(value, bool):
-                text = str(value).lower()
-            elif isinstance(value, (int, float)):
-                text = repr(value)
-            else:
-                text = toml_string(str(value))
-            lines.append(f"{key} = {text}")
-    atomic_write_text(result.result_file, "\n".join(lines) + "\n")
-    return result
