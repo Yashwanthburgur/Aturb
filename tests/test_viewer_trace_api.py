@@ -9,12 +9,18 @@ import sys
 import threading
 from pathlib import Path
 
+from aturb.agent.config import agent_settings
+from aturb.agent.generate import generate_part
+from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.trace import TraceRecorder
 from aturb.agent.types import ModelResponse
+from aturb.packs import load_manifest
 from clients.viewer.construct_api import ConstructService
+from clients.viewer.edit_api import EditService
 from clients.viewer.server import ViewerServer
 from clients.viewer.workspace import load_workspace
 from clients.viewer.workspace_swap import replace_managed_entries
+from packs.stub.runner import StubRunner
 
 ROOT = Path(__file__).resolve().parents[1]
 GOOD = "# Units: millimetres\nLENGTH_MM = 120.0\n"
@@ -32,8 +38,9 @@ def workspace(root: Path) -> Path:
 
 
 @contextlib.contextmanager
-def serving(root: Path, service=None):
-    server = ViewerServer(load_workspace(root), 0, construct_handler=service)
+def serving(root: Path, service=None, edit_handler=None):
+    server = ViewerServer(load_workspace(root), 0, construct_handler=service,
+                          edit_handler=edit_handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -146,3 +153,55 @@ def test_construct_api_import_is_lazy():
     result = subprocess.run([sys.executable, "-c", code], cwd=ROOT,
                             capture_output=True, text=True, check=True)
     assert result.stdout.strip().splitlines()[-1] == "False"
+
+
+class _FakeClient:
+    """A model client that answers with a fixed stub program."""
+
+    def __init__(self):
+        self.requests = []
+
+    def complete(self, request):
+        self.requests.append(request)
+        return ModelResponse(text=GOOD, input_tokens=100, output_tokens=50)
+
+
+def _edit_workspace(root: Path) -> Path:
+    """Build a verified workspace with the stub pack for edit tests."""
+    root.mkdir(parents=True, exist_ok=True)
+    pack = load_manifest(ROOT / "packs" / "stub" / "pack.toml")
+    result = generate_part(
+        "Build a plate", root, _FakeClient(),
+        StubRunner(settings={}, pack_dir=pack.pack_dir),
+        agent_settings({"agent": {"model": "fake-model"}}), pack,
+        timeout_s=60, part_id="part0001")
+    write_generate_manifest(result)
+    return root
+
+
+def test_edit_then_approve_preserves_trace(tmp_path, monkeypatch):
+    """POST /api/edit then POST /api/approve keeps trace.jsonl and serves it."""
+    monkeypatch.setenv("ATURB_AGENT_API_KEY", "test-only-key")
+    root = _edit_workspace(tmp_path / "ws")
+    service = EditService(
+        config_loader=lambda: {"active_pack": "stub",
+                               "timeouts": {"build_s": 60},
+                               "agent": {"model": "fake-model",
+                                         "api_key_env": "ATURB_AGENT_API_KEY",
+                                         "max_attempts": 1}},
+        packs_root=ROOT / "packs",
+        client_factory=lambda settings, key: _FakeClient())
+    with serving(root, edit_handler=service.edit) as server:
+        status, edit = request(server, "/api/edit", "POST",
+                               {"instruction": "Make the plate 10 mm thick"})
+        assert status == 200 and edit["status"] == "pending"
+        revision_id = edit["revision_id"]
+        status, approve = request(server, "/api/approve", "POST",
+                                  {"revision_id": revision_id})
+        assert status == 200 and approve["status"] == "approved"
+        status, trace = request(server, "/api/trace")
+    assert status == 200
+    assert (root / "trace.jsonl").is_file()
+    assert (root / "trace.jsonl").read_text(encoding="utf-8").strip()
+    assert trace["events"], "the trace endpoint served no events after approve"
+    assert any(event["kind"] == "run_done" for event in trace["events"])

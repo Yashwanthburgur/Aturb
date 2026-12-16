@@ -157,6 +157,65 @@ print(json.dumps({"rows": len(card._rows), "detail": True, "guard": True, "stopp
 '''
 
 
+QT_PLACEHOLDER_SCRIPT = r'''import json, os, sys, types
+import PySide2
+from PySide2 import QtCore, QtWidgets
+sys.modules["PySide"] = PySide2
+sys.modules["FreeCAD"] = types.ModuleType("FreeCAD")
+sys.modules["FreeCADGui"] = types.ModuleType("FreeCADGui")
+from clients.freecad_panel.trace_card import ActivityTraceCard
+app = QtWidgets.QApplication([])
+card = ActivityTraceCard()
+card.show()
+app.processEvents()
+assert card._placeholder.isVisible(), "placeholder must be visible when empty"
+assert not card._body.isVisible(), "body must be hidden when empty"
+assert card._header.text() == "Agent Trace"
+payload = {"run_id": "run-1", "in_progress": False, "events": [
+    {"seq": 1, "ts": "2026-01-01T00:00:00Z", "run_id": "run-1",
+     "phase": "edit", "kind": "llm_request", "title": "LLM coder call (attempt 1)",
+     "status": "ok", "duration_ms": 1200, "payload": {"prompt_text": "hello"}},
+    {"seq": 2, "ts": "2026-01-01T00:00:01Z", "run_id": "run-1",
+     "phase": "edit", "kind": "run_done", "title": "Run complete",
+     "status": "ok", "duration_ms": 1500, "payload": {}},
+]}
+card.apply_payload(payload)
+app.processEvents()
+assert not card._placeholder.isVisible(), "placeholder must hide once events arrive"
+assert card._body.isVisible(), "body must be visible once events arrive"
+assert len(card._rows) == 2
+assert card._header.text().startswith("Agent Trace · Last run · 2 events")
+row = card._rows[0]
+assert row["frame"].isVisible()
+assert row["frame"].height() > 0
+button = row["frame"].findChildren(QtWidgets.QPushButton)[0]
+button.click()
+app.processEvents()
+assert not row["detail"].isHidden()
+assert "hello" in row["detail"].toPlainText()
+card.clear()
+app.processEvents()
+assert card._placeholder.isVisible()
+assert not card._body.isVisible()
+print(json.dumps({"placeholder": True, "rows": len(card._rows), "header": card._header.text()}))
+'''
+
+
+@pytest.mark.freecad
+def test_offscreen_trace_card_placeholder_and_rows(tmp_path):
+    executable = _qt_python()
+    if executable is None:
+        pytest.skip("PySide2 is not available in a headless Python")
+    env = os.environ.copy()
+    env.update(QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT))
+    result = subprocess.run([str(executable), "-c", QT_PLACEHOLDER_SCRIPT],
+                            cwd=ROOT, env=env, capture_output=True, text=True,
+                            timeout=30)
+    assert result.returncode == 0, result.stderr
+    payload = json.loads(result.stdout.strip().splitlines()[-1])
+    assert payload["placeholder"] is True
+
+
 @pytest.mark.freecad
 def test_real_offscreen_activity_card_and_poll_guard(tmp_path):
     executable = _qt_python()
