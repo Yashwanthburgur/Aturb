@@ -44,6 +44,7 @@ from aturb.agent.revisions import (
     read_part_source,
     write_history,
 )
+from aturb.agent.trace import TracedModelClient, TraceRecorder
 from aturb.agent.types import ModelClient
 from aturb.contract.runner import Runner
 from aturb.packs import PackManifest
@@ -169,6 +170,8 @@ def edit_part(
     timeout_s: int,
     *,
     require_approval: bool = False,
+    trace: TraceRecorder | None = None,
+    step_index: int | None = None,
 ) -> EditResult:
     """Edit the active revision of a workspace and record the outcome.
 
@@ -204,64 +207,82 @@ def edit_part(
     requirement = compose_edit_requirement(
         instruction, source, manifest, engineering=engineering,
         recent=_recent_edit_instructions(history))
-    generated = generate_part(
-        requirement=requirement, out_dir=revision_dir, client=client,
-        runner=runner, settings=settings, pack=pack, timeout_s=timeout_s,
-        part_id=part_id)
-    if generated.status == "question":
-        shutil.rmtree(revision_dir, ignore_errors=True)
-        return EditResult(
-            status="question", revision_id="", parent_revision=parent_id,
-            active_revision=parent_id, promoted=False, revision_dir=parent_dir,
-            generate=generated, error="", change_report=None,
-            question=generated.error)
-    error = generated.error
-    try:
-        write_generate_manifest(generated)
-    except (OSError, ValueError) as exc:
-        error = f"the manifest of the revision could not be written: {exc}"
-        promoted = False
-    else:
-        promoted = _is_promoted(generated)
-    report = None
-    if promoted:
-        report = _change_report(parent_dir, revision_dir)
-        extra_warnings = drift_warnings(report, instruction)
-        if extra_warnings:
-            report = replace(report, warnings=report.warnings + extra_warnings)
+    recorder = trace or TraceRecorder(workspace)
+    with recorder.run(f"Edit {parent_id}", {"instruction": instruction.strip()}) as scope:
+        traced = TracedModelClient(
+            client, recorder, phase="edit", settings=settings, step_index=step_index)
+        generated = generate_part(
+            requirement=requirement, out_dir=revision_dir, client=traced,
+            runner=runner, settings=settings, pack=pack, timeout_s=timeout_s,
+            part_id=part_id, trace=recorder, step_index=step_index)
+        if generated.status == "question":
+            shutil.rmtree(revision_dir, ignore_errors=True)
+            scope["status"] = "warn"
+            scope["title"] = "Edit needs clarification"
+            return EditResult(
+                status="question", revision_id="", parent_revision=parent_id,
+                active_revision=parent_id, promoted=False, revision_dir=parent_dir,
+                generate=generated, error="", change_report=None,
+                question=generated.error)
+        error = generated.error
         try:
-            write_change_report(revision_dir, report)
-        except OSError as exc:
-            error = (f"the change report of the revision could not be "
-                     f"written: {exc}")
+            write_generate_manifest(generated)
+        except (OSError, ValueError) as exc:
+            error = f"the manifest of the revision could not be written: {exc}"
             promoted = False
-            report = None
-    if not promoted:
-        status = "error"
-        active = parent_id
-        was_promoted = False
-    elif require_approval:
-        status = "pending"
-        active = parent_id
-        was_promoted = False
-    else:
-        status = "ok"
-        active = revision_id
-        was_promoted = True
-    entry = RevisionEntry(
-        id=revision_id, parent=parent_id, kind="edit", status=status,
-        stop_reason=generated.stop_reason, instruction=instruction.strip(),
-        attempts=generated.attempts, prompt_version=generated.prompt_version,
-        rel_dir=f"{REVISIONS_DIR_NAME}/{revision_id}")
-    updated = replace(
-        history, revisions=history.revisions + (entry,),
-        active_revision=active)
-    write_history(workspace, updated)
-    return EditResult(
-        status=status, revision_id=revision_id,
-        parent_revision=parent_id, active_revision=updated.active_revision,
-        promoted=was_promoted, revision_dir=revision_dir, generate=generated,
-        error=error, change_report=report)
+        else:
+            promoted = _is_promoted(generated)
+        report = None
+        if promoted:
+            report = _change_report(parent_dir, revision_dir)
+            extra_warnings = drift_warnings(report, instruction)
+            if extra_warnings:
+                report = replace(
+                    report, warnings=report.warnings + extra_warnings)
+            try:
+                write_change_report(revision_dir, report)
+            except OSError as exc:
+                error = (f"the change report of the revision could not be "
+                         f"written: {exc}")
+                promoted = False
+                report = None
+        if report is not None:
+            recorder.record("edit", "step_check", "Change report ready",
+                            "warn" if report.warnings else "ok", step_index=step_index,
+                            payload={"revision_id": revision_id,
+                                     "parameter_changes": len(report.param_changes),
+                                     "measured_changes": len(report.fact_changes),
+                                     "warnings": list(report.warnings)})
+        if not promoted:
+            status = "error"
+            active = parent_id
+            was_promoted = False
+        elif require_approval:
+            status = "pending"
+            active = parent_id
+            was_promoted = False
+        else:
+            status = "ok"
+            active = revision_id
+            was_promoted = True
+        entry = RevisionEntry(
+            id=revision_id, parent=parent_id, kind="edit", status=status,
+            stop_reason=generated.stop_reason, instruction=instruction.strip(),
+            attempts=generated.attempts, prompt_version=generated.prompt_version,
+            rel_dir=f"{REVISIONS_DIR_NAME}/{revision_id}")
+        updated = replace(
+            history, revisions=history.revisions + (entry,),
+            active_revision=active)
+        write_history(workspace, updated)
+        scope["status"] = "ok" if status in {"ok", "pending"} else "error"
+        scope["title"] = f"Edit {status}"
+        scope["payload"] = {"revision_id": revision_id, "active_revision": active,
+                            "change_report": report.to_dict() if report else None}
+        return EditResult(
+            status=status, revision_id=revision_id,
+            parent_revision=parent_id, active_revision=updated.active_revision,
+            promoted=was_promoted, revision_dir=revision_dir, generate=generated,
+            error=error, change_report=report)
 
 
 def _is_promoted(generated: GenerateResult) -> bool:

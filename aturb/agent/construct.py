@@ -25,6 +25,7 @@ from aturb.agent.revisions import (
     read_manifest,
     read_part_source,
 )
+from aturb.agent.trace import TraceRecorder
 from aturb.workspace.io import atomic_write_text
 
 
@@ -69,25 +70,53 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
                    runner, settings: dict, pack, *,
                    plan: ConstructionPlan | None = None, plan_only: bool = False,
                    timeout_s: int = 60, render_views: bool = True,
-                   max_steps: int = MAX_PLAN_STEPS) -> ConstructResult:
+                   max_steps: int = MAX_PLAN_STEPS,
+                   trace: TraceRecorder | None = None) -> ConstructResult:
     """Plan and build one part, stopping at the first unverified step."""
     workspace = Path(workspace_dir)
     if (workspace / "history.toml").exists():
         raise ValueError(
             "the workspace already holds a history; construct into a fresh directory")
     workspace.mkdir(parents=True, exist_ok=True)
+    recorder = trace or TraceRecorder(workspace)
+    with recorder.run("Construct " + part_id, {"requirement": requirement}) as scope:
+        result = _construct_part(
+            requirement, part_id, workspace, client, runner, settings, pack,
+            plan=plan, plan_only=plan_only, timeout_s=timeout_s,
+            render_views=render_views, max_steps=max_steps, trace=recorder)
+        scope["status"] = "ok" if result.passed else "error"
+        scope["title"] = f"Construction {result.status}"
+        scope["payload"] = {"steps_completed": result.steps_completed,
+                            "total_steps": result.total_steps,
+                            "stop_reason": result.stop_reason, "error": result.error}
+        return result
+
+
+def _construct_part(requirement: str, part_id: str, workspace: Path, client,
+                    runner, settings: dict, pack, *,
+                    plan: ConstructionPlan | None = None, plan_only: bool = False,
+                    timeout_s: int = 60, render_views: bool = True,
+                    max_steps: int = MAX_PLAN_STEPS, trace) -> ConstructResult:
     settings = dict(settings)
     settings["render_views"] = render_views
     totals = [0, 0, 0.0]
     if plan is None:
         planned = plan_construction(requirement, part_id, client, settings,
-                                    max_steps=max_steps)
+                                    max_steps=max_steps, trace=trace)
         _add(totals, planned.input_tokens,
              planned.output_tokens, planned.cost_usd)
         if not planned.ok:
             return _finish(part_id, workspace, "error", False, 0, 0, "", "",
                            planned.stop_reason, planned.error, None, (), totals)
         plan = planned.plan
+    else:
+        trace.record("plan", "plan_start", "Using supplied plan", "running")
+        trace.record("plan", "plan_done", f"Plan ready · {len(plan.steps)} steps",
+                     payload={"summary": plan.summary,
+                              "steps": [{"step_id": step.step_id, "title": step.title,
+                                         "instruction": step.instruction,
+                                         "verify_focus": step.verify_focus}
+                                        for step in plan.steps]})
     save_plan(plan, workspace / "plan.toml")
     if plan_only:
         return _finish(part_id, workspace, "planned", True, 0, len(plan.steps),
@@ -96,10 +125,13 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
     records: list[ConstructStepRecord] = []
     completed = 0
     first = plan.steps[0]
+    trace.record("construct", "step_start", f"Step 1/{len(plan.steps)} · {first.title}",
+                 "running", step_index=1, payload={"step_id": first.step_id})
     generated = generate_part(
         _step_one_requirement(plan), workspace, client, runner,
-        settings, pack, timeout_s, part_id=part_id)
+        settings, pack, timeout_s, part_id=part_id, trace=trace, step_index=1)
     write_generate_manifest(generated)
+    _trace_check(trace, plan, 0, generated)
     _add(totals, generated.input_tokens,
          generated.output_tokens, generated.cost_usd)
     if generated.status != "ok":
@@ -113,11 +145,17 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
                            revision_id=history.active_revision))
 
     for index, step in enumerate(plan.steps[1:], start=1):
+        trace.record("construct", "step_start",
+                     f"Step {index + 1}/{len(plan.steps)} · {step.title}",
+                     "running", step_index=index + 1, payload={"step_id": step.step_id})
         try:
             edited = edit_part(
                 workspace, _step_edit_instruction(plan, index), client,
-                runner, settings, pack, timeout_s, require_approval=False)
+                runner, settings, pack, timeout_s, require_approval=False,
+                trace=trace, step_index=index + 1)
         except Exception as exc:
+            trace.record("construct", "error", f"{step.step_id} failed", "error",
+                         step_index=index + 1, payload={"error_summary": str(exc)})
             records.append(ConstructStepRecord(
                 step.step_id, step.title, "error", "", 0, 0, 0, 0, 0.0,
                 _source_lines(workspace), 0.0, "edit_error", str(exc)))
@@ -125,6 +163,7 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
                            len(plan.steps), step.step_id, _active(workspace),
                            "edit_error", str(exc), plan, records, totals)
         generated = edited.generate
+        _trace_check(trace, plan, index, generated)
         _add(totals, generated.input_tokens, generated.output_tokens,
              generated.cost_usd)
         records.append(_record(step, generated, settings, workspace,
@@ -138,6 +177,22 @@ def construct_part(requirement: str, part_id: str, workspace_dir: Path, client,
         completed += 1
     return _finish(part_id, workspace, "ok", True, completed, len(plan.steps),
                    "", _active(workspace), "built", "", plan, records, totals)
+
+
+def _trace_check(trace, plan: ConstructionPlan, index: int, generated) -> None:
+    step = plan.steps[index]
+    geometry = generated.geometry
+    valid = bool(
+        geometry is not None and geometry.is_valid and geometry.is_single_solid)
+    checks = [{"expectation": "valid single solid", "passed": valid,
+               "actual": generated.build_status or generated.status}]
+    if step.verify_focus:
+        checks.append({"expectation": step.verify_focus,
+                       "passed": generated.status == "ok",
+                       "actual": generated.stop_reason or generated.status})
+    trace.record("construct", "step_check", f"{step.step_id} expectations",
+                 "ok" if all(check["passed"] for check in checks) else "error",
+                 step_index=index + 1, payload={"checks": checks})
 
 
 def _step_one_requirement(plan: ConstructionPlan) -> str:

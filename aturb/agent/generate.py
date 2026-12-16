@@ -17,6 +17,7 @@ from aturb.agent.run import (
     estimate_input_tokens,
     run_attempt,
 )
+from aturb.agent.trace import TracedModelClient, TraceRecorder
 from aturb.agent.types import ModelClient
 from aturb.contract.runner import Runner
 from aturb.contract.types import BuildRequest, FailureKind
@@ -84,22 +85,36 @@ def generate_part(
     pack: PackManifest,
     timeout_s: int,
     part_id: str = DEFAULT_PART_ID,
+    *,
+    trace: TraceRecorder | None = None,
+    step_index: int | None = None,
 ) -> GenerateResult:
     """Generate one part, returning an error result instead of raising."""
     workspace = Path(out_dir)
-    try:
-        workspace = workspace.resolve()
-        return _generate(requirement, workspace, client, runner, settings, pack,
-                         timeout_s, part_id)
-    except Exception as exc:
-        return GenerateResult(
-            status="error", part_id=str(part_id), workspace=workspace,
-            stop_reason="preparation_error",
-            error=f"generation could not be prepared: {sanitize_text(str(exc))}")
+    recorder = trace or TraceRecorder(workspace)
+    with recorder.run(f"Generate {part_id}", {"part_id": str(part_id)}) as scope:
+        try:
+            workspace = workspace.resolve()
+            traced = client if isinstance(client, TracedModelClient) else TracedModelClient(
+                client, recorder, phase="generate", settings=settings,
+                step_index=step_index)
+            result = _generate(requirement, workspace, traced, runner, settings, pack,
+                               timeout_s, part_id, recorder, step_index)
+        except Exception as exc:
+            result = GenerateResult(
+                status="error", part_id=str(part_id), workspace=workspace,
+                stop_reason="preparation_error",
+                error=f"generation could not be prepared: {sanitize_text(str(exc))}")
+        scope["status"] = "ok" if result.status == "ok" else (
+            "warn" if result.status == "question" else "error")
+        scope["title"] = f"Generation {result.status}"
+        scope["payload"] = {"stop_reason": result.stop_reason,
+                            "attempts": result.attempts, "error": result.error}
+        return result
 
 
 def _generate(requirement, workspace, client, runner, settings, pack,
-              timeout_s, part_id) -> GenerateResult:
+              timeout_s, part_id, trace, step_index) -> GenerateResult:
     if not isinstance(requirement, str) or not requirement.strip():
         return _input_error(workspace, part_id, "the requirement is empty")
     if (not isinstance(part_id, str) or not PART_ID_RE.fullmatch(part_id)
@@ -236,6 +251,8 @@ def _generate(requirement, workspace, client, runner, settings, pack,
                             build_fb = BuildFeedback(
                                 status="ok", failure_kind="",
                                 error_text="exported STEP is invalid or not a single solid")
+        _trace_build(trace, attempt, step_index, build_status, kind,
+                     build_fb, geometry, flat_pattern, diagnostics)
         conventions = tuple(check_conventions(
             part_id, pack.part_extension, outcome.candidate_text))
         result = replace(
@@ -245,6 +262,10 @@ def _generate(requirement, workspace, client, runner, settings, pack,
         if geometry is not None and geometry.is_valid and geometry.is_single_solid:
             renders, render_warnings = render_workspace_views(
                 workspace, step_path, settings)
+            trace.record("render", "step_check", "Workspace renders",
+                         "warn" if render_warnings else "ok", step_index=step_index,
+                         payload={"warning_count": len(render_warnings),
+                                  "warnings": list(render_warnings)})
             result = replace(result, renders=renders,
                              render_warnings=render_warnings)
             return finish("ok", "built")
@@ -349,6 +370,49 @@ def _budget_error(prompt: str, bounds: _Bounds, used_input: int,
             return (f"the cumulative cost budget would be passed: "
                     f"{used_cost + cost:.6f} USD > {bounds.total_cost:.6f} USD")
     return ""
+
+
+def _trace_build(trace, attempt, step_index, build_status, kind, build_fb,
+                 geometry, flat_pattern, diagnostics) -> None:
+    trace.record("generate", "cad_build", f"Build attempt {attempt}",
+                 "ok" if build_status == "ok" else "error", step_index=step_index,
+                 attempt=attempt, payload={
+                     "build_status": build_status, "failure_kind": kind,
+                     "advisories_count": len(diagnostics),
+                     "error_summary": build_fb.error_text})
+    valid = bool(geometry is not None and geometry.is_valid)
+    single = bool(geometry is not None and geometry.is_single_solid)
+    trace.record("verify", "step_verify", "STEP verification",
+                 "ok" if valid and single else "error", step_index=step_index,
+                 attempt=attempt, payload={
+                     "valid": valid, "single_solid": single,
+                     "bbox": list(geometry.bbox_size) if geometry is not None else None,
+                     "volume": geometry.volume if geometry is not None else None,
+                     "hole_count": len(geometry.holes) if geometry is not None else 0,
+                     "dfm_count": 0, "flat_pattern_blank": {
+                         key: flat_pattern.get(key) for key in
+                         ("flat_length_mm", "flat_width_mm", "thickness_mm")
+                         if key in flat_pattern}})
+    if flat_pattern:
+        trace.record("flat_pattern", "step_verify", "Flat pattern result",
+                     "ok" if flat_pattern.get("status") == "ok" else "warn",
+                     step_index=step_index, attempt=attempt, payload=flat_pattern)
+
+
+def trace_judgement(trace, attempt: int, judgement) -> None:
+    """Record the existing task judgement through the shared event shape."""
+    build_fb = BuildFeedback(
+        status=judgement.build_status, failure_kind=judgement.failure_kind,
+        error_text=judgement.error_text)
+    _trace_build(trace, attempt, None, judgement.build_status,
+                 judgement.failure_kind, build_fb, judgement.geometry, {},
+                 judgement.diagnostics)
+    result = judgement.result
+    trace.record("verify", "step_check", "Task expectations",
+                 "ok" if result.status == "ok" else "error", attempt=attempt,
+                 payload={"checks": [{"expectation": "task checks",
+                                      "passed": result.status == "ok",
+                                      "actual": result.error or result.score}]})
 
 
 def _artifact(project: Path, relative: str | None) -> Path | None:

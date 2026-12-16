@@ -11,6 +11,7 @@ from pathlib import Path
 from aturb.agent.prompt import parse_question
 from aturb.agent.record import toml_string
 from aturb.agent.run import compute_cost_usd
+from aturb.agent.trace import TracedModelClient
 from aturb.agent.types import ModelRequest
 from aturb.workspace.io import atomic_write_text
 
@@ -140,8 +141,31 @@ def _plan_from_data(data: dict, part_id: str, max_steps: int) -> ConstructionPla
 
 
 def plan_construction(requirement: str, part_id: str, client, settings: dict, *,
-                      max_steps: int = MAX_PLAN_STEPS) -> PlanResult:
+                      max_steps: int = MAX_PLAN_STEPS, trace=None) -> PlanResult:
     """Make one planning call and return a result instead of raising."""
+    if trace is not None:
+        trace.record("plan", "plan_start", "Planning construction", "running",
+                     payload={"part_id": part_id, "max_steps": max_steps})
+        client = TracedModelClient(
+            client, trace, phase="plan", role="planner", settings=settings)
+
+    def finish(result: PlanResult) -> PlanResult:
+        if trace is not None:
+            plan = result.plan
+            trace.record("plan", "plan_done",
+                         f"Plan ready · {len(plan.steps)} steps" if plan else
+                         f"Planning {result.stop_reason}",
+                         "ok" if result.ok else
+                         ("warn" if result.stop_reason == "question" else "error"),
+                         payload={"summary": plan.summary if plan else "",
+                                  "steps": [{"step_id": step.step_id, "title": step.title,
+                                             "instruction": step.instruction,
+                                             "verify_focus": step.verify_focus}
+                                            for step in plan.steps] if plan else [],
+                                  "stop_reason": result.stop_reason,
+                                  "error": result.error})
+        return result
+
     prompt = build_plan_prompt(requirement, part_id, max_steps)
     request = ModelRequest(
         prompt=prompt, model=str(settings["model"]),
@@ -149,22 +173,24 @@ def plan_construction(requirement: str, part_id: str, client, settings: dict, *,
     try:
         response = client.complete(request)
     except Exception as exc:
-        return PlanResult(False, None, "", 0, 0, 0.0, "model_error", str(exc))
+        return finish(PlanResult(False, None, "", 0, 0, 0.0, "model_error", str(exc)))
     cost = compute_cost_usd(
         response.input_tokens, response.output_tokens,
         float(settings.get("input_price_per_mtok", 0.0)),
         float(settings.get("output_price_per_mtok", 0.0)))
     question = parse_question(response.text)
     if question is not None:
-        return PlanResult(False, None, response.text, response.input_tokens,
-                          response.output_tokens, cost, "question", question)
+        return finish(PlanResult(
+            False, None, response.text, response.input_tokens,
+            response.output_tokens, cost, "question", question))
     try:
         plan = parse_plan_response(response.text, part_id, max_steps)
     except ValueError as exc:
-        return PlanResult(False, None, response.text, response.input_tokens,
-                          response.output_tokens, cost, "parse_error", str(exc))
-    return PlanResult(True, plan, response.text, response.input_tokens,
-                      response.output_tokens, cost, "planned")
+        return finish(PlanResult(
+            False, None, response.text, response.input_tokens,
+            response.output_tokens, cost, "parse_error", str(exc)))
+    return finish(PlanResult(True, plan, response.text, response.input_tokens,
+                             response.output_tokens, cost, "planned"))
 
 
 def save_plan(plan: ConstructionPlan, path: Path) -> Path:

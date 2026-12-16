@@ -14,6 +14,7 @@ from pathlib import Path
 from aturb.agent.config import DEFAULTS
 from aturb.agent.conventions import check_conventions
 from aturb.agent.feedback import BuildFeedback, candidate_step, feedback_text
+from aturb.agent.generate import trace_judgement
 from aturb.agent.prompt import compose_prompt
 from aturb.agent.run import (
     AttemptOutcome,
@@ -24,6 +25,7 @@ from aturb.agent.run import (
     prepare_run,
     run_attempt,
 )
+from aturb.agent.trace import TracedModelClient, TraceRecorder
 from aturb.agent.types import ERROR, OK, AgentRun, ModelClient
 from aturb.contract.runner import Runner
 from aturb.contract.types import FailureKind
@@ -99,7 +101,7 @@ class _Loop:
 
 def run_agent_loop(task_dir: Path, client: ModelClient, runner: Runner,
                    settings: dict, pack: PackManifest, work_dir: Path,
-                   timeout_s: int) -> LoopResult:
+                   timeout_s: int, *, trace=None) -> LoopResult:
     """Run the bounded repair loop over one task and return what it did.
 
     The scratch task is prepared once. Every attempt calls the model once and
@@ -108,6 +110,9 @@ def run_agent_loop(task_dir: Path, client: ModelClient, runner: Runner,
     passed, the failure kind is not repairable, or the model call failed.
     """
     task_dir = Path(task_dir)
+    recorder = trace or TraceRecorder(Path(work_dir))
+    client = TracedModelClient(
+        client, recorder, phase="generate", settings=settings)
     provider = str(settings.get("provider", DEFAULTS.get("provider", "")))
     model = str(settings.get("model", DEFAULTS.get("model", "")))
     try:
@@ -154,6 +159,7 @@ def run_agent_loop(task_dir: Path, client: ModelClient, runner: Runner,
             break
         loop.candidate_written = True
         judgement = judge_task(prepared.scratch, runner, timeout_s)
+        trace_judgement(recorder, attempt, judgement)
         last_result = judgement.result
         entries.append(_entry(prepared, attempt, outcome,
                        _outcome_name(judgement), judgement.result))
@@ -241,7 +247,6 @@ def _count(loop: _Loop, outcome: AttemptOutcome) -> None:
 
 def _repair_feedback(prepared: PreparedTask, pack: PackManifest,
                      outcome: AttemptOutcome, judgement: TaskJudgement) -> str:
-    """Return the repair feedback of one attempt, from candidate-side inputs only."""
     build = BuildFeedback(
         status=judgement.build_status,
         failure_kind=judgement.failure_kind,
@@ -256,7 +261,6 @@ def _repair_feedback(prepared: PreparedTask, pack: PackManifest,
 
 def _entry(prepared: PreparedTask, attempt: int, outcome: AttemptOutcome,
            name: str, result: TaskResult | None = None) -> AttemptEntry:
-    """Return the entry of one attempt of the loop."""
     result = result or TaskResult.from_error(
         prepared.task_id, prepared.part_id, outcome.error)
     return AttemptEntry(
@@ -275,7 +279,6 @@ def _empty(error: str) -> AttemptOutcome:
 
 
 def _outcome_name(judgement: TaskJudgement) -> str:
-    """Return the outcome of a judged attempt."""
     if judgement.result.status == OK:
         return "passed"
     if judgement.failure_kind:
@@ -284,7 +287,6 @@ def _outcome_name(judgement: TaskJudgement) -> str:
 
 
 def _failed_checks(result: TaskResult) -> tuple[str, ...]:
-    """Return the names of the checks that did not pass, from the error text."""
     if not result.error.startswith(FAILED_CHECKS_PREFIX):
         return ()
     names = result.error[len(FAILED_CHECKS_PREFIX):]
@@ -292,7 +294,6 @@ def _failed_checks(result: TaskResult) -> tuple[str, ...]:
 
 
 def _number(settings: dict, key: str, default: float) -> float:
-    """Return one setting of the agent as a number."""
     value = settings.get(key, DEFAULTS.get(key, default))
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"the agent setting {key!r} must be a number")
