@@ -25,6 +25,7 @@ from clients.freecad_panel.doc_sync import (
     has_active_part,
 )
 from clients.freecad_panel.theme import PANEL_QSS, badge_spec
+from clients.freecad_panel.trace_card import TracePollController
 from clients.freecad_panel.ui_builder import build_panel_ui, export_dxf
 from clients.freecad_panel.view_models import (
     build_diff_card_model,
@@ -63,6 +64,7 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._elapsed_timer.setInterval(ELAPSED_TICK_MS)
         self._elapsed_timer.timeout.connect(self._on_elapsed_tick)
         build_panel_ui(self, DEFAULT_PORT)
+        self._trace_poll = TracePollController(self, self._trace_card)
         self.setStyleSheet(PANEL_QSS)
 
     def _set_badge(self, state):
@@ -125,8 +127,10 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._working_card = WorkingCard(label)
         self._add_card(self._working_card)
         self._elapsed_timer.start()
+        self._trace_poll.start()
 
     def _stop_working(self):
+        self._trace_poll.stop()
         self._elapsed_timer.stop()
         self._remove_card(self._working_card)
         self._working_card = None
@@ -187,6 +191,7 @@ class AturbPanel(QtWidgets.QDockWidget):
     def _on_worker_ok(self, result, on_ok, on_err):
         try:
             on_ok(result)
+            self._trace_poll.refresh()
         except Exception as exc:
             self._stop_working()
             if on_err is not None:
@@ -233,6 +238,7 @@ class AturbPanel(QtWidgets.QDockWidget):
     def _on_connect(self):
         if self._active_worker is not None:
             return
+        self._trace_card.clear()
         port = self._port_spin.value()
         self._subtitle.setText("Connecting...")
         self._connection_status.setText("Connecting...")
@@ -457,5 +463,6 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._run_async(work, on_ok)
 
     def closeEvent(self, event):
+        self._trace_poll.close()
         self._elapsed_timer.stop()
         super().closeEvent(event)

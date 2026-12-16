@@ -61,6 +61,79 @@ def _safe_token(value: object) -> str:
     return "".join(c if c.isalnum() or c in "-_" else "_" for c in str(value))
 
 
+def _visibility(obj, visible: bool) -> bool:
+    try:
+        view = getattr(obj, "ViewObject", None)
+        if view is None:
+            return False
+        view.Visibility = visible
+        return True
+    except Exception:
+        return False
+
+
+def _unfold(obj) -> bool:
+    try:
+        names = [getattr(obj, key, "") for key in ("Name", "Label", "TypeId")]
+        proxy = getattr(obj, "Proxy", None)
+        names.append(type(proxy).__name__ if proxy is not None else "")
+        return any("unfold" in str(name).lower() for name in names)
+    except Exception:
+        return False
+
+
+def _shape_bearing(obj) -> bool:
+    if _unfold(obj):
+        return False
+    type_id = str(getattr(obj, "TypeId", ""))
+    if type_id in {
+        "Sketcher::SketchObject", "App::Origin", "App::Plane", "App::Line",
+        "PartDesign::Plane", "PartDesign::Line", "PartDesign::Point",
+    }:
+        return False
+    try:
+        if getattr(obj, "Shape", None) is not None:
+            return True
+    except Exception:
+        pass
+    return type_id == "PartDesign::Body" or type_id.startswith(
+        ("Part::", "PartDesign::"))
+
+
+def hide_intermediate_objects(doc) -> None:
+    """Show only final shape tips, never sketches, datums or flat patterns."""
+    try:
+        objects = list(getattr(doc, "Objects", ()) or ())
+    except Exception:
+        return
+    shapes = [obj for obj in objects if _shape_bearing(obj)]
+    shape_ids = {id(obj) for obj in shapes}
+    tips = []
+    for obj in shapes:
+        try:
+            parents = list(getattr(obj, "InList", ()) or ())
+        except Exception:
+            parents = []
+        if not any(id(parent) in shape_ids for parent in parents):
+            tips.append(obj)
+    visible = list(tips)
+    for obj in tips:
+        if str(getattr(obj, "TypeId", "")) == "PartDesign::Body":
+            tip = getattr(obj, "Tip", None)
+            if tip is not None and id(tip) in shape_ids:
+                visible.append(tip)
+    visible_ids = {id(obj) for obj in visible}
+    for obj in objects:
+        if id(obj) not in visible_ids and (_unfold(obj) or id(obj) in shape_ids
+                                           or not _shape_bearing(obj)):
+            _visibility(obj, False)
+    shown = sum(_visibility(obj, True) for obj in visible)
+    if not shown:
+        for obj in reversed(shapes):
+            if _visibility(obj, True):
+                break
+
+
 class DocumentSync:
     """Open and close FreeCAD documents for the active and candidate revisions."""
 
@@ -150,14 +223,6 @@ class DocumentSync:
             app.closeDocument(self._candidate_doc_name)
         self._candidate_doc_name = None
 
-    def _set_visible(self, obj) -> None:
-        view = getattr(obj, "ViewObject", None)
-        if view is not None:
-            try:
-                view.Visibility = True
-            except Exception:
-                pass
-
     def _show_document(self, doc) -> None:
         app = self._app_or_import()
         if hasattr(app, "setActiveDocument"):
@@ -166,6 +231,7 @@ class DocumentSync:
             except Exception:
                 pass
         gui = self._gui_or_import()
+        hide_intermediate_objects(doc)
         if gui is None:
             return
         if hasattr(gui, "setActiveDocument"):
@@ -173,17 +239,6 @@ class DocumentSync:
                 gui.setActiveDocument(doc.Name)
             except Exception:
                 pass
-        for obj in getattr(doc, "Objects", ()):
-            type_id = getattr(obj, "TypeId", "")
-            if type_id == "PartDesign::Body":
-                self._set_visible(obj)
-                tip = getattr(obj, "Tip", None)
-                if tip is not None:
-                    self._set_visible(tip)
-            elif type_id.startswith("Part::"):
-                in_list = getattr(obj, "InList", ())
-                if not any(getattr(p, "TypeId", "") == "PartDesign::Body" for p in in_list):
-                    self._set_visible(obj)
         if hasattr(gui, "updateGui"):
             try:
                 gui.updateGui()

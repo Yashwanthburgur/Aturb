@@ -8,6 +8,7 @@ formatted text.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 
 from clients.freecad_panel.doc_sync import has_active_part
@@ -258,3 +259,40 @@ def construct_result_card(payload: dict) -> ConstructResultCard:
     is_error = bool(failed) or bool(error) or payload.get("status") != "ok"
     title = "Construct stopped" if is_error else "Construct complete"
     return ConstructResultCard(title=title, lines=tuple(lines), is_error=is_error)
+
+
+def trace_duration(value) -> str:
+    try:
+        milliseconds = int(value)
+    except (TypeError, ValueError):
+        return ""
+    return f"{milliseconds / 1000:.1f}s" if milliseconds >= 1000 else f"{milliseconds}ms"
+
+
+def trace_header(events, in_progress: bool = False) -> str:
+    events = [event for event in events if isinstance(event, dict)]
+    if in_progress:
+        title = str(events[-1].get("title")
+                    or "working") if events else "starting"
+        return f"Running · {title}"
+    if not events:
+        return "Last run · no events"
+    duration = next((event.get("duration_ms") for event in reversed(events)
+                     if event.get("kind") == "run_done" and event.get("duration_ms")), None)
+    suffix = f" · {trace_duration(duration)}" if duration is not None else ""
+    return f"Last run · {len(events)} events{suffix}"
+
+
+def trace_payload_text(event: dict) -> str:
+    payload = event.get("payload") if isinstance(event, dict) else {}
+    payload = payload if isinstance(payload, dict) else {}
+    lines = []
+    for key, label in (("prompt_text", "Prompt sent"),
+                       ("response_preview", "Response preview")):
+        if payload.get(key):
+            lines.extend([label, str(payload[key]), ""])
+    metrics = {key: value for key, value in payload.items()
+               if key not in {"prompt_text", "response_preview"}}
+    if metrics:
+        lines.append(json.dumps(metrics, indent=2, ensure_ascii=False))
+    return "\n".join(lines).strip()

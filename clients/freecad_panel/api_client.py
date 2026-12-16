@@ -90,6 +90,12 @@ class AturbClient:
         """Return the revision history of the workspace."""
         return self._get_json("/api/history")
 
+    def fetch_trace(self, after: int = 0, include_prompts: bool = True) -> dict:
+        """Return live or persisted execution events without writing anything."""
+        after = max(0, int(after))
+        include = "1" if include_prompts else "0"
+        return self._get_json(f"/api/trace?after={after}&include_prompts={include}")
+
     def download(self, kind: str, dest: Path) -> Path:
         """Download one declared artifact to ``dest`` and return the path."""
         return self._download(kind, dest, "/api/files/")

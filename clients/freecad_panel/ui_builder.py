@@ -24,6 +24,7 @@ from clients.freecad_panel.theme import (
     WELCOME_HINT,
     WELCOME_TITLE,
 )
+from clients.freecad_panel.trace_card import ActivityTraceCard
 
 
 def save_dxf_with_dialog(parent, data: bytes, filename: str) -> bool:
@@ -118,6 +119,9 @@ def build_panel_ui(panel, default_port: int) -> None:
     drawer.setVisible(False)
     panel._history_drawer = drawer
     layout.addWidget(drawer)
+
+    panel._trace_card = ActivityTraceCard()
+    layout.addWidget(panel._trace_card)
 
     panel._feed_scroll = QtWidgets.QScrollArea()
     panel._feed_scroll.setObjectName("AturbFeedScroll")

@@ -365,4 +365,67 @@ PANEL_QSS = """
 #AturbDockPanel QScrollBar::sub-line:vertical {
     height: 0;
 }
+#AturbDockPanel QFrame#AturbTraceCard {
+    background-color: #161d26;
+    border-bottom: 1px solid #2b3340;
+}
+#AturbDockPanel #AturbTraceHeader {
+    background: transparent;
+    color: #9aa7b4;
+    border: none;
+    text-align: left;
+    padding: 3px 0;
+    font-size: 11px;
+    font-weight: 600;
+}
+#AturbDockPanel #AturbTraceHeader:hover {
+    color: #e6edf3;
+}
+#AturbDockPanel #AturbTraceScroll {
+    background: #12161c;
+    border: 1px solid #2b3340;
+    border-radius: 4px;
+}
+#AturbDockPanel QFrame#AturbTraceRow {
+    background: #1a2029;
+    border: 1px solid #27303d;
+    border-radius: 4px;
+}
+#AturbDockPanel #AturbTraceStatus {
+    color: #4ade80;
+    font-size: 10px;
+    font-weight: 700;
+}
+#AturbDockPanel #AturbTraceStatus[state="running"] {
+    color: #7cc4ff;
+}
+#AturbDockPanel #AturbTraceStatus[state="warn"] {
+    color: #fbbf24;
+}
+#AturbDockPanel #AturbTraceStatus[state="error"] {
+    color: #f87171;
+}
+#AturbDockPanel #AturbTraceTitle {
+    color: #cbd5e1;
+    font-size: 11px;
+}
+#AturbDockPanel #AturbTraceInspect {
+    background: transparent;
+    color: #8b98a9;
+    border: none;
+    text-align: left;
+    padding: 1px 0;
+    font-size: 10px;
+}
+#AturbDockPanel #AturbTraceInspect:hover {
+    color: #e6edf3;
+}
+#AturbDockPanel #AturbTraceDetail {
+    background-color: #0f1318;
+    color: #cbd5e1;
+    border: 1px solid #2b3340;
+    border-radius: 4px;
+    font-family: "Consolas", monospace;
+    font-size: 10px;
+}
 """
