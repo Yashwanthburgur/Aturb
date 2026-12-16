@@ -9,7 +9,7 @@ from pathlib import Path
 
 from aturb.verify.render import contact_sheet, render_views
 from tools.critic_cases import CASES, build_case
-from tools.eval_critic import CaseResult, _gate, _score
+from tools.eval_critic import CaseResult, _gate, _score, main
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,6 +67,38 @@ def test_build_and_render_cases(tmp_path):
         assert set(views) == {"iso", "front", "top", "right"}
         sheet = contact_sheet(views, tmp_path / case.case_id / "sheet.png")
         assert sheet.is_file() and sheet.stat().st_size > 0
+
+
+def test_case_filtering_and_error_resilience(tmp_path, monkeypatch, capsys):
+    selected = tmp_path / "selected"
+    completed = subprocess.run(
+        [sys.executable, "tools/eval_critic.py", "--out", str(selected), "--dry-run",
+         "--case", "clean_plate_holes,err_missing_holes"],
+        cwd=ROOT, capture_output=True, text=True, timeout=300)
+    assert completed.returncode == 0, completed.stderr
+    assert "[1/2] clean_plate_holes" in completed.stdout
+    payload = json.loads((selected / "critic_eval_results.json").read_text())
+    assert [item["case_id"] for item in payload["results"]] == [
+        "clean_plate_holes", "err_missing_holes"]
+    assert "raw_reply" in payload["results"][0]
+
+    import tools.eval_critic as harness
+    original = harness._run_case
+
+    def flaky(case, *args):
+        if case.case_id == "clean_plate_holes":
+            raise TimeoutError("network timeout api_key=SYNTHETIC_SECRET")
+        return original(case, *args)
+
+    monkeypatch.setattr(harness, "_run_case", flaky)
+    resilient = tmp_path / "resilient"
+    assert main(["--out", str(resilient), "--dry-run", "--case",
+                 "clean_plate_holes,err_missing_holes"]) == 0
+    payload = json.loads((resilient / "critic_eval_results.json").read_text())
+    assert payload["results"][0]["status"] == "error"
+    assert payload["results"][1]["status"] == "ok"
+    assert "SYNTHETIC_SECRET" not in json.dumps(payload)
+    assert "[2/2] err_missing_holes" in capsys.readouterr().out
 
 
 def test_dry_run_cli_exits_zero(tmp_path):
