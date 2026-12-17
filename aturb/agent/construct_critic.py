@@ -126,6 +126,9 @@ def format_critic_repair_feedback(
         lines.extend([f"- {finding.feature}: {finding.observation}",
                       f"  Required correction: {finding.suggested_fix}"])
     lines.append("Preserve every unrelated verified feature and dimension.")
+    lines.append(
+        "Preserve the part's parametric structure and native sheet-metal "
+        "bend/flange features (if sheet-metal) so flat-pattern unfolding remains intact.")
     return "\n".join(lines)
 
 

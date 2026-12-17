@@ -10,7 +10,9 @@ import pytest
 
 from aturb.agent.config import agent_settings
 from aturb.agent.construct import construct_part
+from aturb.agent.construct_critic import format_critic_repair_feedback
 from aturb.agent.construct_plan import parse_plan_response
+from aturb.agent.critic import CriticFinding
 from aturb.agent.types import ModelResponse
 from aturb.packs import load_manifest
 from packs.stub.runner import StubRunner
@@ -174,3 +176,13 @@ def test_budget_cap_skips_critic_without_failing_step(tmp_path):
         workspace / "construct_result.toml").read_text()
     assert any(event["kind"] == "critic_done" and event["status"] == "warn"
                for event in events(workspace))
+
+
+def test_repair_feedback_preserves_native_sheetmetal():
+    finding = CriticFinding("high", "iso", "flange",
+                            "wrong axis", "correct axis")
+    text = format_critic_repair_feedback("flanges", (finding,))
+    expected = ("Preserve the part's parametric structure and native sheet-metal "
+                "bend/flange features (if sheet-metal) so flat-pattern unfolding remains intact.")
+    assert expected in text
+    assert "FreeCAD" not in text

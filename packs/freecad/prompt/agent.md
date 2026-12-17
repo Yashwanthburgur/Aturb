@@ -153,6 +153,10 @@ def build(doc):
     return bend
 ```
 
+When editing or repairing a sheet-metal part, keep using the native SheetMetal
+bend/flange helpers rather than replacing bends with manual `Part.Arc`
+extrusions + `Part::MultiFuse`, so headless unfolding and flat DXF export work.
+
 For base holes, cut `Part::Cylinder` tools with `Part::Cut` before adding the
 flanges, then select the bend edges on the final cut solid. Do not apply a
 PartDesign pocket to a completed native bend chain.
