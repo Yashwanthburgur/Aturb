@@ -369,6 +369,111 @@ body {
   margin-top: 6px;
   color: var(--accent);
 }
+.spec-body {
+  margin-top: 10px;
+}
+.spec-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  align-items: center;
+  margin: 8px 0;
+}
+.spec-file-label {
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--accent);
+  cursor: pointer;
+  font-size: 12px;
+}
+.spec-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eceff3;
+  color: var(--muted);
+  font-size: 10px;
+  text-transform: uppercase;
+}
+.spec-summary {
+  margin: 8px 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.spec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.spec-table th,
+.spec-table td {
+  padding: 4px 5px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.spec-table th {
+  color: var(--muted);
+  font-weight: 600;
+}
+.spec-unknown {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+.spec-unknown label {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.spec-unknown input,
+#spec-projection {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--panel);
+  color: var(--ink);
+  font: inherit;
+}
+.spec-checks {
+  display: grid;
+  gap: 3px;
+  margin-top: 10px;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+}
+.spec-check-pass {
+  color: var(--ok);
+}
+.spec-check-fail {
+  color: var(--error);
+}
+.spec-pre {
+  max-height: 180px;
+  margin: 6px 0;
+  padding: 7px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #f8fafc;
+  font-family: Consolas, "Courier New", monospace;
+  font-size: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+#spec-drawer > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
 #trace-drawer > summary {
   display: flex;
   align-items: center;

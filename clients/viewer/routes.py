@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, cast
 
-from clients.viewer import assembly_edit_api
+from clients.viewer import assembly_edit_api, spec_api
 from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
 from clients.viewer.construct_api import read_construct_request, run_construct
 from clients.viewer.edit_api import (
@@ -152,6 +152,7 @@ GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     "/api/manifest": _get_manifest,
     HISTORY_PATH: _get_history,
     TRACE_PATH: _get_trace,
+    "/api/spec": spec_api.get_spec,
     ASSEMBLY_HISTORY_PATH: _get_assembly_history,
     "/api/mesh": _get_mesh,
     FLAT_PATTERN_PATH: _get_flat_pattern,
@@ -276,6 +277,8 @@ def dispatch_post(handler: ViewerHandler, path: str) -> None:
     Raises ``ApiError(404)`` for an unknown endpoint, exactly as the inline
     dispatch did before the split.
     """
+    if path.startswith("/api/spec"):
+        return spec_api.dispatch_post(handler, path)
     route = POST_ROUTES.get(path)
     if route is None:
         raise ApiError(404, "unknown endpoint")

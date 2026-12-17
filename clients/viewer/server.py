@@ -141,12 +141,40 @@ class ViewerHandler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             routes.dispatch_post(self, path)
         except ApiError as exc:
+            if exc.status == 413:
+                self._drain_body()
             self.close_connection = True
             self._send_json(exc.status, {"error": exc.message})
         except Exception:
             if not self._responded:
                 self._send_json(
                     500, {"error": "the request could not be answered"})
+
+    def _drain_body(self) -> None:
+        """Read and discard the request body so the client can read the reply.
+
+        Only used for 413 refusals; a refused host or origin never reads the
+        body. The drain is bounded in size and time so a client that declares
+        a large length but sends nothing cannot stall the server.
+        """
+        raw = self.headers.get("Content-Length")
+        try:
+            remaining = int(raw.strip()) if raw else 0
+        except (AttributeError, ValueError):
+            remaining = 0
+        remaining = min(remaining, 2 * 1024 * 1024)
+        if remaining <= 0:
+            return
+        try:
+            self.connection.settimeout(0.5)
+            self.rfile.read(remaining)
+        except OSError:
+            pass
+        finally:
+            try:
+                self.connection.settimeout(None)
+            except OSError:
+                pass
 
     def _serve_asset(self, name: str) -> None:
         """Serve one bundled browser asset by name."""
@@ -332,9 +360,12 @@ class ViewerServer(ThreadingHTTPServer):
                  rollback_handler: RollbackHandler | None = None,
                  assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
                  construct_handler: ConstructHandler | None = None,
-                 trace_buffer: LiveTraceBuffer | None = None):
+                 trace_buffer: LiveTraceBuffer | None = None,
+                 state_lock: threading.RLock | None = None,
+                 spec_service=None):
         """Bind the server to the loopback address."""
-        self._state_lock = threading.RLock()
+        self._state_lock = state_lock if state_lock is not None else threading.RLock()
+        self.spec_service = spec_service
         self.workspace = workspace
         self.static_dir = Path(
             static_dir) if static_dir is not None else STATIC_DIR
@@ -381,6 +412,8 @@ def create_server(
     assembly_edit_service: assembly_edit_api.AssemblyEditService | None = None,
     construct_handler: ConstructHandler | None = None,
     trace_buffer: LiveTraceBuffer | None = None,
+    state_lock: threading.RLock | None = None,
+    spec_service=None,
 ) -> ViewerServer:
     """Bind the viewer server to the loopback address and return it.
 
@@ -392,7 +425,7 @@ def create_server(
             f"the port must be between 0 and {MAX_PORT}, got {chosen}")
     return ViewerServer(workspace, chosen, static_dir, host, generate_handler,
                         edit_handler, rollback_handler, assembly_edit_service,
-                        construct_handler, trace_buffer)
+                        construct_handler, trace_buffer, state_lock, spec_service)
 
 
 def serve_in_thread(server: ViewerServer) -> threading.Thread:

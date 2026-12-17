@@ -120,6 +120,54 @@
           <p class="note" id="construct-status" hidden></p>
           <div id="construct-steps" class="construct-steps"></div>
         </section>
+        <section class="panel-section" id="spec-panel">
+          <details id="spec-drawer" open>
+            <summary>
+              Drawing Spec
+              <span class="spec-badge" id="spec-badge">No drawing</span>
+            </summary>
+            <div class="spec-body">
+              <div class="spec-actions">
+                <label class="spec-file-label" for="spec-file"
+                  >Attach Drawing</label
+                >
+                <input
+                  id="spec-file"
+                  type="file"
+                  accept=".png,.jpg,.jpeg,.pdf"
+                  hidden
+                />
+                <button type="button" class="tool-button" id="spec-read">
+                  Read Drawing
+                </button>
+              </div>
+              <p class="note" id="spec-status" hidden></p>
+              <div id="spec-content" hidden>
+                <pre class="spec-pre" id="spec-text"></pre>
+                <label for="spec-projection">Projection angle</label>
+                <select id="spec-projection">
+                  <option value="unknown">unknown</option>
+                  <option value="first">first</option>
+                  <option value="third">third</option>
+                </select>
+                <div id="spec-unknowns"></div>
+                <div class="spec-actions">
+                  <button type="button" class="tool-button" id="spec-confirm">
+                    Confirm Spec
+                  </button>
+                  <button
+                    type="button"
+                    class="tool-button"
+                    id="spec-build"
+                    disabled
+                  >
+                    Build from Confirmed Spec
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
+        </section>
         <section class="panel-section" id="trace-panel">
           <details id="trace-drawer" open>
             <summary>
@@ -161,6 +209,7 @@
     <script src="/inspector.js"></script>
     <script src="/approval.js"></script>
     <script src="/prompt.js"></script>
+    <script src="/spec.js"></script>
     <script src="/history.js"></script>
   </body>
 </html>

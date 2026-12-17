@@ -55,6 +55,7 @@ def start_viewer(
     """
     from clients.viewer.construct_api import ConstructService
     from clients.viewer.server import create_server
+    from clients.viewer.spec_api import SpecService
 
     workspace = load_workspace(Path(workspace_path))
     trace_buffer = LiveTraceBuffer()
@@ -69,11 +70,15 @@ def start_viewer(
         workspace.root, config_path, lock=lock)
     construct = ConstructService(
         lock=lock, config_path=config_path, trace_buffer=trace_buffer)
+    state_lock = threading.RLock()
+    spec_service = SpecService(
+        lock=lock, state_lock=state_lock, trace_buffer=trace_buffer,
+        config_path=config_path)
     return create_server(
         workspace, port=port, static_dir=static_dir, generate_handler=handler,
         edit_handler=editor, rollback_handler=roller,
         assembly_edit_service=assembly, construct_handler=construct,
-        trace_buffer=trace_buffer)
+        trace_buffer=trace_buffer, state_lock=state_lock, spec_service=spec_service)
 
 
 def _shared_lock(handler: object) -> threading.Lock:

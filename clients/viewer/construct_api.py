@@ -38,6 +38,7 @@ from clients.viewer.http_utils import (
     sanitize_message,
 )
 from clients.viewer.pending_files import render_names
+from clients.viewer.spec_api import confirmed_spec_requirement, spec_check_dicts
 from clients.viewer.workspace import LoadedWorkspace, load_workspace
 from clients.viewer.workspace_swap import (
     MANAGED_DIRS,
@@ -93,9 +94,18 @@ def read_construct_request(headers: Message[str, str], rfile: BufferedIOBase,
 
 def _validate_payload(payload: dict) -> dict:
     """Return the validated construct options, or raise a 400."""
+    use_spec = payload.get("use_confirmed_spec", False)
     prompt = payload.get("prompt")
-    if not isinstance(prompt, str) or not prompt.strip():
+    if not isinstance(use_spec, bool):
+        raise ApiError(400, "the use_confirmed_spec must be a boolean")
+    if prompt is not None and not isinstance(prompt, str):
+        raise ApiError(400, "the prompt must be a string")
+    if use_spec and isinstance(prompt, str) and prompt.strip():
+        raise ApiError(
+            400, "the prompt cannot be combined with use_confirmed_spec")
+    if not use_spec and (not isinstance(prompt, str) or not prompt.strip()):
         raise ApiError(400, "the prompt is missing or empty")
+    prompt_value = "" if use_spec or prompt is None else prompt.strip()
     part_id = payload.get("part_id", DEFAULT_PART_ID)
     if not isinstance(part_id, str) or not part_id.strip():
         raise ApiError(400, "the part_id is missing or empty")
@@ -114,16 +124,13 @@ def _validate_payload(payload: dict) -> dict:
     render_views = payload.get("render_views", True)
     if not isinstance(render_views, bool):
         raise ApiError(400, "the render_views must be a boolean")
-    return {"prompt": prompt.strip(), "part_id": part_id, "max_steps": max_steps,
-            "plan_only": plan_only, "render_views": render_views}
+    return {"prompt": prompt_value, "part_id": part_id, "max_steps": max_steps,
+            "plan_only": plan_only, "render_views": render_views, "use_confirmed_spec": use_spec}
 
 
 def run_construct(handler: ConstructHandler | None, workspace: LoadedWorkspace,
                   options: dict) -> ConstructOutcome:
-    """Run one construction and return what the endpoint answers.
-
-    A busy service answers 409, a refused construction answers 422, a failure 500.
-    """
+    """Run one construction; busy is 409, refused is 422 and failure is 500."""
     if handler is None:
         return ConstructOutcome(503, {"error": NO_CONSTRUCT_HANDLER})
     try:
@@ -136,12 +143,7 @@ def run_construct(handler: ConstructHandler | None, workspace: LoadedWorkspace,
 
 
 class ConstructService:
-    """The server-side incremental-construction service of the viewer.
-
-    The seams are resolved when a request arrives, never when the viewer
-    starts. One construction runs at a time and the lock is the one of the
-    generation service, so a construction, a generation and an edit never race.
-    """
+    """Resolve construction seams on demand and serialize mutations."""
 
     def __init__(self, *, config_loader: Callable[[], dict] = load_config,
                  config_path: Path | None = None,
@@ -172,12 +174,10 @@ class ConstructService:
 
     def _construct(self, workspace: LoadedWorkspace, options: dict
                    ) -> tuple[LoadedWorkspace | None, dict]:
-        """Resolve the seams, run the construction and reload the workspace.
-
-        The construction runs in a fresh staging folder, so a workspace that
-        already holds a part is never touched until the new part is verified.
-        """
+        """Build in staging, then swap and reload the verified workspace."""
         base_root = _base_root(workspace)
+        requirement, spec = (confirmed_spec_requirement(base_root)
+                             if options.get("use_confirmed_spec") else (options["prompt"], None))
         settings: dict | None = None
         try:
             cfg = self._load_config()
@@ -205,7 +205,7 @@ class ConstructService:
             staging_root = Path(staging)
             try:
                 result = _load_construct_part()(
-                    options["prompt"], options["part_id"], staging_root, client,
+                    requirement, options["part_id"], staging_root, client,
                     runner, settings, manifests[name], timeout_s=seconds,
                     render_views=options["render_views"], critic_client=critic_client,
                     critic_settings=critic_options,
@@ -214,6 +214,8 @@ class ConstructService:
                 raise ApiError(422, sanitize_message(
                     str(exc), settings)) from None
             payload = _payload(result, settings)
+            if spec is not None:
+                payload["spec_checks"] = []
             if options["plan_only"] or result.steps_completed == 0:
                 # The prior workspace stays untouched; the staging folder is dropped.
                 payload["renders"] = _renders_of(base_root)
@@ -229,14 +231,13 @@ class ConstructService:
         except Exception as exc:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
         payload["renders"] = render_names(loaded.manifest)
+        if spec is not None:
+            payload["spec_checks"] = spec_check_dicts(
+                spec, base_root / "result.toml")
         return loaded, payload
 
     def _load_config(self) -> dict:
-        """Return the configuration of the service.
-
-        The path of the command line wins over the loader of the tests, so a
-        viewer that was started with a configuration file uses that file.
-        """
+        """Return the command-line configuration path when one was given."""
         if self._config_path is not None:
             return load_config(self._config_path)
         return self._config_loader()
