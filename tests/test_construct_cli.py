@@ -7,6 +7,7 @@ import pytest
 
 from aturb.agent.construct_cli import run_construct_command
 from aturb.agent.construct_plan import parse_plan_response, save_plan
+from aturb.agent.spec import DrawingSpec, SpecNotes, SpecUnknown, save_spec
 from aturb.agent.types import ModelResponse
 from aturb.cli import main
 from aturb.packs import default_packs_root
@@ -38,9 +39,19 @@ class _Client:
 def _args(tmp_path, **overrides):
     values = dict(prompt="build a plate", prompt_file=None, part_id="part0001",
                   out=tmp_path / "ws", config=None, plan_only=False, plan_file=None,
-                  max_steps=8, no_render=True)
+                  max_steps=8, no_render=True, spec=None)
     values.update(overrides)
     return Namespace(**values)
+
+
+def _spec_dir(tmp_path, status):
+    root = tmp_path / "spec"
+    unknowns = () if status == "confirmed" else (
+        SpecUnknown("u_projection", "projection_angle", "Which projection?"),)
+    projection = "third" if status == "confirmed" else "unknown"
+    save_spec(DrawingSpec(status, "sheet.png", "Plate", SpecNotes(
+        projection_angle=projection), (), unknowns=unknowns), root)
+    return root
 
 
 def test_construct_help_exits_zero():
@@ -85,3 +96,30 @@ def test_failing_run_returns_one(tmp_path):
     args = _args(tmp_path)
     assert run_construct_command(args, CFG, default_packs_root(),
                                  lambda settings: client) == 1
+
+
+def test_spec_refuses_pending_without_calling_the_model(tmp_path, capsys):
+    args = _args(tmp_path, prompt=None, spec=_spec_dir(tmp_path, "pending"))
+    client = _Client([])
+    assert run_construct_command(args, CFG, default_packs_root(),
+                                 lambda settings: client) == 2
+    assert not client.requests
+    assert "aturb spec confirm" in capsys.readouterr().out
+
+
+def test_spec_and_prompt_are_mutually_exclusive(tmp_path):
+    args = _args(tmp_path, spec=_spec_dir(tmp_path, "confirmed"))
+    assert run_construct_command(
+        args, CFG, default_packs_root(), _Client([])) == 2
+
+
+def test_confirmed_spec_builds_and_prints_spec_checks(tmp_path, capsys):
+    out = tmp_path / "ws"
+    args = _args(tmp_path, prompt=None, spec=_spec_dir(
+        tmp_path, "confirmed"), out=out)
+    client = _Client([PLAN_JSON, GOOD, GOOD])
+    assert run_construct_command(args, CFG, default_packs_root(),
+                                 lambda settings: client) == 0
+    output = capsys.readouterr().out
+    assert "[PASS] single_solid" in output
+    assert (out / "spec.toml").is_file() and (out / "spec.md").is_file()
