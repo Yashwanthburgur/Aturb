@@ -433,4 +433,55 @@ PANEL_QSS = """
     font-family: "Consolas", monospace;
     font-size: 10px;
 }
+#AturbDockPanel QFrame#AturbSpecCard {
+    background-color: #161d26;
+    border-bottom: 1px solid #2b3340;
+}
+#AturbDockPanel #AturbSpecToggle {
+    background: transparent;
+    color: #cbd5e1;
+    border: none;
+    font-weight: 600;
+}
+#AturbDockPanel #AturbSpecBadge {
+    color: #fbbf24;
+    font-size: 10px;
+    font-weight: 600;
+}
+#AturbDockPanel #AturbSpecSummary {
+    color: #e6edf3;
+    font-weight: 600;
+}
+#AturbDockPanel #AturbSpecNotes,
+#AturbDockPanel #AturbSpecDimensions,
+#AturbDockPanel #AturbSpecIssues,
+#AturbDockPanel #AturbSpecChecks,
+#AturbDockPanel #AturbSpecStatus {
+    color: #8b98a9;
+    font-size: 10px;
+}
+#AturbDockPanel #AturbSpecAttachBtn,
+#AturbDockPanel #AturbSpecConfirmBtn,
+#AturbDockPanel #AturbSpecBuildBtn {
+    background-color: #2563eb;
+    color: #ffffff;
+    border: none;
+    border-radius: 4px;
+    padding: 4px 8px;
+    font-size: 10px;
+}
+#AturbDockPanel #AturbSpecAttachBtn:disabled,
+#AturbDockPanel #AturbSpecConfirmBtn:disabled,
+#AturbDockPanel #AturbSpecBuildBtn:disabled {
+    background-color: #1e293b;
+    color: #64748b;
+}
+#AturbDockPanel #AturbSpecProjection,
+#AturbDockPanel QLineEdit {
+    background-color: #0f1318;
+    color: #e6edf3;
+    border: 1px solid #2b3340;
+    border-radius: 4px;
+    padding: 3px 5px;
+}
 """

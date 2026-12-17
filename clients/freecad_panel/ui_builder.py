@@ -18,6 +18,7 @@ from clients.freecad_panel.cards import (
     make_label,
     make_toggle,
 )
+from clients.freecad_panel.spec_card import DrawingSpecCard
 from clients.freecad_panel.theme import (
     NOTICE_TEXT,
     PROMPT_PLACEHOLDER,
@@ -123,6 +124,13 @@ def build_panel_ui(panel, default_port: int) -> None:
     panel._trace_card = ActivityTraceCard()
     layout.addWidget(panel._trace_card)
 
+    panel._spec_card = DrawingSpecCard()
+    panel._spec_card.drawing_selected.connect(
+        lambda path: start_read(panel, path))
+    panel._spec_card.confirm_requested.connect(lambda: start_confirm(panel))
+    panel._spec_card.build_requested.connect(lambda: start_build(panel))
+    layout.addWidget(panel._spec_card)
+
     panel._feed_scroll = QtWidgets.QScrollArea()
     panel._feed_scroll.setObjectName("AturbFeedScroll")
     panel._feed_scroll.setWidgetResizable(True)
@@ -192,4 +200,65 @@ def build_panel_ui(panel, default_port: int) -> None:
 
     panel.setWidget(root)
     panel._set_badge("disconnected")
+    panel._set_busy(False)
+
+
+def _ready(panel) -> bool:
+    if panel._client is None:
+        panel._spec_card.set_status("Connect to the ATURB server first.", True)
+        return False
+    return True
+
+
+def start_read(panel, path: Path) -> None:
+    if not _ready(panel):
+        return
+    panel._start_working("Reading drawing...")
+    panel._set_busy(True)
+    panel._run_async(lambda: panel._client.read_drawing(path),
+                     lambda result: _spec_ok(panel, result), lambda exc: _spec_error(panel, exc))
+
+
+def start_confirm(panel) -> None:
+    if not _ready(panel):
+        return
+    payload = panel._spec_card.collect_confirmation()
+    panel._start_working("Confirming spec...")
+    panel._set_busy(True)
+    panel._run_async(lambda: panel._client.confirm_spec(**payload),
+                     lambda result: _spec_ok(panel, result), lambda exc: _spec_error(panel, exc))
+
+
+def start_build(panel) -> None:
+    if not _ready(panel) or not panel._spec_card.build_enabled():
+        return
+    panel._start_working("Building from spec...")
+    panel._set_busy(True)
+
+    def work():
+        result = panel._client.construct_part(None, use_confirmed_spec=True)
+        result["_history"] = panel._client.get_history()
+        result["_spec"] = panel._client.fetch_spec()
+        return {"kind": "construct", "result": result}
+
+    panel._run_async(work, lambda payload: _build_ok(panel, payload),
+                     lambda exc: _spec_error(panel, exc))
+
+
+def _spec_ok(panel, result) -> None:
+    panel._stop_working()
+    panel._spec_card.set_spec(result)
+    panel._set_busy(False)
+
+
+def _build_ok(panel, payload) -> None:
+    panel._stop_working()
+    result = payload["result"]
+    panel._handle_construct_result(result)
+    panel._spec_card.set_spec(result.get("_spec") or {"present": False})
+
+
+def _spec_error(panel, exc) -> None:
+    panel._stop_working()
+    panel._spec_card.set_status(str(exc), True)
     panel._set_busy(False)

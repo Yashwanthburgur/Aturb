@@ -159,6 +159,7 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._set_busy(False)
 
     def _set_busy(self, busy):
+        self._spec_card.set_busy(busy)
         self._connect_btn.setEnabled(not busy)
         self._port_spin.setEnabled(not busy)
         self._port_toggle.setEnabled(not busy)
@@ -245,8 +246,18 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._set_badge("working")
         self._run_async(
             lambda: fetch_connection(self, port),
-            lambda result: apply_connection(self, port, result),
+            lambda result: self._after_connect(port, result),
             lambda exc: fail_connection(self, exc))
+
+    def _after_connect(self, port, result):
+        apply_connection(self, port, result)
+        QtCore.QTimer.singleShot(0, self._refresh_spec)
+
+    def _refresh_spec(self):
+        if self._client is None:
+            return
+        self._run_async(lambda: self._client.fetch_spec(),
+                        lambda payload: self._spec_card.set_spec(payload))
 
     def _on_send(self):
         if not self._send_btn.isEnabled():
@@ -274,29 +285,7 @@ class AturbPanel(QtWidgets.QDockWidget):
 
             def on_ok(payload):
                 self._stop_working()
-                result = payload["result"]
-                history = result.get("_history") or {}
-                self._add_card(ConstructResultCard(
-                    construct_result_card(result)))
-                if result.get("status") == "ok":
-                    self._has_part = True
-                    self._part_id = str(result.get("part_id") or self._part_id)
-                    self._set_badge("ready")
-                    try:
-                        active = self._doc_sync.next_cache_path(
-                            "active", "r0001")
-                        self._client.download("native_file", active)
-                        self._doc_sync.open_active(active)
-                    except Exception:
-                        pass
-                else:
-                    self._set_badge("error")
-                self._refresh_history(history)
-                self._refresh_flat_pattern(self._client.get_manifest())
-                self._active_revision = str(history.get(
-                    "active_revision") or self._active_revision)
-                self._refresh_header()
-                self._set_busy(False)
+                self._handle_construct_result(payload["result"])
             self._run_async(work, on_ok)
             return
         label = ("Editing part via ATURB server..." if self._has_part
@@ -339,6 +328,28 @@ class AturbPanel(QtWidgets.QDockWidget):
             self._set_busy(False)
 
         self._run_async(work, on_ok)
+
+    def _handle_construct_result(self, result):
+        history = result.get("_history") or {}
+        self._add_card(ConstructResultCard(construct_result_card(result)))
+        if result.get("status") == "ok":
+            self._has_part = True
+            self._part_id = str(result.get("part_id") or self._part_id)
+            self._set_badge("ready")
+            try:
+                active = self._doc_sync.next_cache_path("active", "r0001")
+                self._client.download("native_file", active)
+                self._doc_sync.open_active(active)
+            except Exception:
+                pass
+        else:
+            self._set_badge("error")
+        self._refresh_history(history)
+        self._refresh_flat_pattern(self._client.get_manifest())
+        self._active_revision = str(history.get(
+            "active_revision") or self._active_revision)
+        self._refresh_header()
+        self._set_busy(False)
 
     def _handle_edit_result(self, result, history, text):
         status = result.get("status")

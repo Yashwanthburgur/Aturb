@@ -8,6 +8,7 @@ intercept the loopback address.
 
 from __future__ import annotations
 
+import base64
 import json
 import urllib.error
 import urllib.request
@@ -15,6 +16,7 @@ from pathlib import Path
 
 DEFAULT_TIMEOUT_S = 600.0  # starting default
 CONSTRUCT_TIMEOUT_S = 900.0  # starting default
+SPEC_READ_TIMEOUT_S = 600.0  # starting default
 
 
 class AturbApiError(Exception):
@@ -148,15 +150,36 @@ class AturbClient:
         """Generate a new part from a requirement."""
         return self._post_json("/api/generate", {"requirement": requirement})
 
-    def construct_part(self, prompt: str, *, max_steps: int | None = None,
-                       plan_only: bool = False) -> dict:
-        """Construct a part step by step from a natural-language prompt."""
-        payload: dict = {"prompt": prompt}
+    def construct_part(self, prompt: str | None = None, *, max_steps: int | None = None,
+                       plan_only: bool = False, use_confirmed_spec: bool = False) -> dict:
+        """Construct from a prompt or from the confirmed workspace spec."""
+        payload: dict = {}
+        if prompt is not None:
+            payload["prompt"] = prompt
+        if use_confirmed_spec:
+            payload["use_confirmed_spec"] = True
         if max_steps is not None:
             payload["max_steps"] = max_steps
         if plan_only:
             payload["plan_only"] = True
         return self._post_json_timeout("/api/construct", payload, CONSTRUCT_TIMEOUT_S)
+
+    def fetch_spec(self) -> dict:
+        """Return the current drawing spec without changing the workspace."""
+        return self._get_json("/api/spec")
+
+    def read_drawing(self, path: Path) -> dict:
+        """Upload one drawing for vision reading on the server."""
+        path = Path(path)
+        payload = {"filename": path.name, "media_type": _drawing_media_type(path),
+                   "data_b64": base64.b64encode(path.read_bytes()).decode("ascii")}
+        return self._post_json_timeout("/api/spec/read", payload, SPEC_READ_TIMEOUT_S)
+
+    def confirm_spec(self, overrides=None, answers=None, allow_unresolved=False) -> dict:
+        """Apply human overrides and answers to the workspace drawing spec."""
+        payload = {"overrides": overrides or {}, "answers": answers or {},
+                   "allow_unresolved": bool(allow_unresolved)}
+        return self._post_json("/api/spec/confirm", payload)
 
     def fetch_flat_pattern_dxf(self) -> tuple[bytes, str]:
         """Fetch the flat-pattern DXF; return (bytes, sanitized filename)."""
@@ -166,6 +189,17 @@ class AturbClient:
             raise AturbApiError(status, "flat-pattern DXF is not available")
         disposition = headers.get("Content-Disposition", "")
         return body, _filename_from_disposition(disposition)
+
+
+def _drawing_media_type(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix == ".pdf":
+        return "application/pdf"
+    if suffix in {".jpg", ".jpeg"}:
+        return "image/jpeg"
+    if suffix == ".png":
+        return "image/png"
+    raise ValueError("drawing must be a PNG, JPEG or PDF file")
 
 
 def _filename_from_disposition(disposition: str) -> str:
