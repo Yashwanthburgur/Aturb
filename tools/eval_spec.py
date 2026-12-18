@@ -183,25 +183,33 @@ def main(argv: list[str] | None = None) -> int:
         client = vision_client_from_config(cfg)
 
     results = []
-    for index, case in enumerate(cases, start=1):
-        try:
-            result = _run_case(case, args.out, client, settings,
-                               args.passes, args.dry_run)
-        except Exception as exc:
-            result = CaseResult(
-                case_id=case.case_id, status="error", dims_extracted=0,
-                projection="-", units="-", unknowns=0, issues=0,
-                checks={"completed": False}, passed=False,
-                error=_safe_text(exc, 500))
-        results.append(result)
-        print(_progress(index, len(cases), result), flush=True)
-    report = _report(results)
-    (args.out / "spec_eval_report.md").write_text(report, encoding="utf-8")
-    payload = {"results": [r.__dict__ for r in results]}
-    (args.out / "spec_eval_results.json").write_text(
-        json.dumps(payload, indent=2), encoding="utf-8")
-    print(report)
-    return 0 if all(r.passed for r in results) else 1
+    try:
+        for index, case in enumerate(cases, start=1):
+            try:
+                result = _run_case(case, args.out, client, settings,
+                                   args.passes, args.dry_run)
+            except Exception as exc:
+                result = CaseResult(
+                    case_id=case.case_id, status="error", dims_extracted=0,
+                    projection="-", units="-", unknowns=0, issues=0,
+                    checks={"completed": False}, passed=False,
+                    error=_safe_text(exc, 500))
+            results.append(result)
+            print(_progress(index, len(cases), result), flush=True)
+        report = _report(results)
+        print("Writing spec_eval_results.json and spec_eval_report.md...",
+              flush=True)
+        (args.out / "spec_eval_report.md").write_text(report, encoding="utf-8")
+        payload = {"results": [r.__dict__ for r in results]}
+        (args.out / "spec_eval_results.json").write_text(
+            json.dumps(payload, indent=2), encoding="utf-8")
+        print("Done.", flush=True)
+        print(report)
+        return 0 if all(r.passed for r in results) else 1
+    finally:
+        close = getattr(client, "close", None)
+        if callable(close):
+            close()
 
 
 if __name__ == "__main__":

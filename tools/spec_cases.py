@@ -87,8 +87,8 @@ def _holes(draw, centers, radius, label, font):
         draw.text((cx - 40, cy - radius - 50), label, fill="black", font=font)
 
 
-def _plate(case, holes, hole_label):
-    image, draw = _sheet(case.size, _title(case))
+def _plate(case, holes, hole_label, notes=(), title_extra=()):
+    image, draw = _sheet(case.size, _title(case, title_extra))
     font = _font(30)
     draw.rectangle([300, 200, 900, 500], outline="black", width=4)
     _dim_h(draw, 300, 900, 560,
@@ -96,10 +96,12 @@ def _plate(case, holes, hole_label):
     _dim_v(draw, 240, 200, 500,
            f"{case.dimensions[1][2]:g} {case.units}", font)
     _holes(draw, holes, 26, hole_label, font)
+    for index, note in enumerate(notes):
+        draw.text((60, 90 + 40 * index), note, fill="black", font=font)
     return image
 
 
-def _title(case):
+def _title(case, extra=()):
     lines = [f"MATERIAL: {case.material}", f"UNITS: {case.units}"]
     if case.projection != "unknown":
         lines.append(f"PROJECTION: {case.projection.upper()} ANGLE")
@@ -108,6 +110,7 @@ def _title(case):
         value = (case.thickness_mm if case.units == "mm"
                  else case.thickness_mm / 25.4)
         lines.append(f"THICKNESS: {value:g} {case.units}")
+    lines.extend(extra)
     return lines
 
 
@@ -149,9 +152,16 @@ def _oversized(case):
     return image
 
 
+def _clean_plate(case):
+    """The clean plate states its hole pattern and tolerance explicitly."""
+    return _plate(case, [(400, 280), (800, 280), (400, 420), (800, 420)],
+                  "4x D6 mm THRU",
+                  notes=("HOLES: 60 mm x 20 mm PATTERN (10 mm EDGE INSET)",),
+                  title_extra=("TOL: +/-0.1 mm",))
+
+
 _BUILDERS = {
-    "clean_plate_mm": lambda c: _plate(
-        c, [(400, 280), (800, 280), (400, 420), (800, 420)], "4x D6 mm THRU"),
+    "clean_plate_mm": _clean_plate,
     "u_channel_missing_proj": _u_channel,
     "chain_mismatch_bracket": _chain_bracket,
     "imperial_plate_in": lambda c: _plate(
