@@ -7,7 +7,13 @@ from types import SimpleNamespace
 
 import pytest
 
-from aturb.agent.spec import DrawingSpec, SpecChain, SpecDimension, SpecNotes
+from aturb.agent.spec import (
+    DrawingSpec,
+    SpecChain,
+    SpecDimension,
+    SpecNotes,
+    SpecUnknown,
+)
 from aturb.agent.spec_check import (
     check_spec_consistency,
     reconcile_specs,
@@ -21,10 +27,11 @@ def _dim(identifier, value=10.0, unit="mm"):
     return SpecDimension(identifier, identifier.replace("_", " "), value, unit)
 
 
-def _spec(*, status="confirmed", projection="third", dimensions=None, notes=None, chains=()):
+def _spec(*, status="confirmed", projection="third", dimensions=None, notes=None,
+          chains=(), unknowns=()):
     return DrawingSpec(status, "sheet.png", "Plate",
                        notes or SpecNotes(projection_angle=projection),
-                       tuple(dimensions or ()), tuple(chains))
+                       tuple(dimensions or ()), tuple(chains), tuple(unknowns))
 
 
 def _chain_spec(total=70):
@@ -105,6 +112,44 @@ def test_reconcile_disagreement_creates_questions_not_guesses():
     question = next(
         item.question for item in result.unknowns if item.field == "dim:d")
     assert "70 mm" in question and "75 mm" in question
+
+
+def test_reconcile_pairs_renamed_matching_dimensions():
+    first = _spec(status="pending", dimensions=(
+        _dim("plate_width", 80), _dim("plate_height", 40),
+        _dim("hole_diameter", 6)))
+    second = _spec(status="pending", dimensions=(
+        _dim("overall_width", 80), _dim("overall_height", 40),
+        _dim("through_hole_diameter", 6)))
+    result = reconcile_specs(first, second)
+    assert len(result.dimensions) == 3
+    assert {dim.id for dim in result.dimensions} == {
+        "overall_width", "overall_height", "hole_diameter"}
+    assert result.unknowns == ()
+
+
+def test_reconcile_does_not_pair_exclusive_categories_or_value_mismatch():
+    first = _spec(status="pending", dimensions=(
+        _dim("hole_diameter", 6), _dim("length", 80)))
+    second = _spec(status="pending", dimensions=(
+        _dim("thickness", 6), _dim("length", 85)))
+    result = reconcile_specs(first, second)
+    assert {dim.id for dim in result.dimensions} == {
+        "hole_diameter", "thickness", "length"}
+    fields = {item.field for item in result.unknowns}
+    assert {"dim:hole_diameter", "dim:thickness", "dim:length"} <= fields
+    assert all(dim.confidence == "low" for dim in result.dimensions)
+
+
+def test_reconcile_deduplicates_same_field_unknowns():
+    first = _spec(status="pending", unknowns=(
+        SpecUnknown("u1", "hole_positions", "Where are the holes?"),))
+    second = _spec(status="pending", unknowns=(
+        SpecUnknown("u1", "hole_positions", "Where are the holes exactly?"),))
+    result = reconcile_specs(first, second)
+    fields = [item.field for item in result.unknowns]
+    assert fields.count("hole_positions") == 1
+    assert result.unknowns[0].question == "Where are the holes?"
 
 
 def test_verify_engineering_report_pass_and_fail():

@@ -30,8 +30,14 @@ unit: <mm | deg | in | count>
 tolerance: <e.g. +/-0.1 or none>
 view: <front | top | right | iso | flat | detail | unknown>
 confidence: <high | medium | low>
+Prefer these canonical dimension ids when applicable so repeated reads use the same
+names: overall_length, overall_width, overall_height, thickness, hole_diameter,
+hole_spacing_x, hole_spacing_y, flange_height, bend_radius.
 CHAIN: <total_id> = <part_id_1> + <part_id_2>
 UNKNOWN: <field> | <question for the engineer>
+Only emit UNKNOWN: for genuinely missing, illegible, or conflicting manufacturing
+specs; do not ask redundant questions about standard callouts already defined on the
+sheet (for example, do not ask if a THRU hole passes through the stated thickness).
 Repeat DIMENSION:, CHAIN:, and UNKNOWN: records as needed. Use no other text."""
 
 
