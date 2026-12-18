@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -14,6 +17,8 @@ from clients.freecad_panel.api_client import AturbClient
 from clients.viewer.server import ViewerServer
 from clients.viewer.spec_api import SpecService
 from clients.viewer.workspace import load_workspace
+
+ROOT = Path(__file__).resolve().parents[1]
 
 REPLY = """SUMMARY: Rectangular plate
 NOTES:
@@ -74,6 +79,70 @@ def test_client_spec_methods_against_real_viewer(tmp_path):
         thread.join(timeout=5)
 
 
+def _qt_python():
+    try:
+        import PySide2  # noqa: F401
+        return Path(sys.executable)
+    except ImportError:
+        pass
+    candidates = []
+    command = os.environ.get("ATURB_FREECAD_CMD", "")
+    if command:
+        candidates.append(Path(command).with_name("python.exe"))
+    for root in (Path(os.environ.get("ProgramFiles", r"C:\Program Files")),
+                 Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))):
+        candidates.extend(root.glob("FreeCAD*/bin/python.exe"))
+    return next((path for path in candidates if path.is_file()), None)
+
+
+QT_SCRIPT = r'''import json, sys, types
+import PySide2
+from PySide2 import QtWidgets
+sys.modules["PySide"] = PySide2
+sys.modules["FreeCAD"] = types.ModuleType("FreeCAD")
+sys.modules["FreeCADGui"] = types.ModuleType("FreeCADGui")
+from clients.freecad_panel.spec_card import DrawingSpecCard, spec_check_lines
+app = QtWidgets.QApplication([])
+card = DrawingSpecCard()
+assert card._badge.text() == "No drawing"
+assert not card.build_enabled()
+pending = {"present": True, "spec": {
+    "status": "pending", "summary": "Plate",
+    "notes": {"material": "MS", "units": "mm", "projection_angle": "unknown"},
+    "dimensions": [{"id": "overall_length", "feature": "length", "value": 70.0}],
+    "unknowns": [{"id": "u1", "field": "material", "question": "Which alloy?",
+                  "resolved_answer": ""}]},
+    "issues": [{"severity": "warning", "code": "PROJECTION_UNKNOWN", "message": "confirm"}],
+    "spec_checks": []}
+card.set_spec(pending)
+assert card._badge.text() == "Pending confirmation"
+assert not card.build_enabled()
+assert card._projection.currentText() == "unknown"
+edit = card.findChild(QtWidgets.QLineEdit, "spec_unknown_u1")
+assert edit is not None
+card._projection.setCurrentText("third")
+edit.setText("MS")
+assert card.collect_confirmation() == {"overrides": {"projection_angle": "third"},
+                                      "answers": {"u1": "MS"}, "allow_unresolved": False}
+confirmed = {"present": True, "spec": dict(pending["spec"]), "issues": [], "spec_checks": [
+    {"name": "single_solid", "passed": True, "expected": "True", "actual": "True"}]}
+confirmed["spec"]["status"] = "confirmed"
+confirmed["spec"]["unknowns"] = [dict(pending["spec"]["unknowns"][0])]
+confirmed["spec"]["unknowns"][0]["resolved_answer"] = "MS"
+card.set_spec(confirmed)
+assert card._badge.text() == "Confirmed" and card.build_enabled()
+assert "[PASS] single_solid" in card._checks.text()
+assert spec_check_lines(confirmed)[0].startswith("[PASS]")
+card.set_busy(True)
+assert not card.build_enabled()
+card.set_busy(False)
+assert card.build_enabled()
+card.close()
+app.processEvents()
+print(json.dumps({"confirmed": True, "checks": len(confirmed["spec_checks"])}))
+'''
+
+
 def _pending_payload():
     return {"present": True, "spec": {
         "status": "pending", "summary": "Plate",
@@ -86,12 +155,24 @@ def _pending_payload():
 
 
 def test_drawing_spec_card_states_and_collection():
+    try:
+        import PySide2
+    except ImportError:
+        executable = _qt_python()
+        if executable is None:
+            pytest.skip("PySide2 is not available in a headless Python")
+        env = os.environ.copy()
+        env.update(QT_QPA_PLATFORM="offscreen", PYTHONPATH=str(ROOT))
+        result = subprocess.run([str(executable), "-c", QT_SCRIPT], cwd=ROOT, env=env,
+                                capture_output=True, text=True, timeout=30)
+        assert result.returncode == 0, result.stderr
+        assert json.loads(result.stdout.strip().splitlines()[-1]) == {
+            "confirmed": True, "checks": 1}
+        return
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-    pyside = pytest.importorskip("PySide2")
-    import sys
-    sys.modules["PySide"] = pyside
+    sys.modules["PySide"] = PySide2
     from clients.freecad_panel.spec_card import DrawingSpecCard, spec_check_lines
-    app = pyside.QtWidgets.QApplication.instance() or pyside.QtWidgets.QApplication([])
+    app = PySide2.QtWidgets.QApplication.instance() or PySide2.QtWidgets.QApplication([])
     card = DrawingSpecCard()
     try:
         assert card._badge.text() == "No drawing"
@@ -101,7 +182,7 @@ def test_drawing_spec_card_states_and_collection():
         assert card._badge.text() == "Pending confirmation"
         assert not card.build_enabled()
         assert card._projection.currentText() == "unknown"
-        edit = card.findChild(pyside.QtWidgets.QLineEdit, "spec_unknown_u1")
+        edit = card.findChild(PySide2.QtWidgets.QLineEdit, "spec_unknown_u1")
         assert edit is not None
         card._projection.setCurrentText("third")
         edit.setText("MS")

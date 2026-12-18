@@ -18,6 +18,12 @@
     const body = await response.json();
     return { ok: response.ok, status: response.status, body };
   };
+  const loadSpec = async () => {
+    const result = await request("GET", "/api/spec");
+    if (result.ok) render(result.body);
+    else setStatus(result.body.error || "Unable to load the drawing spec", true);
+    return result;
+  };
   const encodeFile = (file) => new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result).split(",", 2)[1] || "");
@@ -111,8 +117,7 @@
     if (result.ok) {
       setStatus("Build " + (result.body.status || "ok"), false);
       if (global.AturbApp && typeof global.AturbApp.reload === "function") global.AturbApp.reload();
-      const spec = await request("GET", "/api/spec");
-      if (spec.ok) render(spec.body);
+      await loadSpec();
     } else { setStatus(result.body.error || "The build was refused", true); }
   };
   const init = () => {
@@ -123,10 +128,7 @@
     byId("spec-read").addEventListener("click", () => readDrawing().catch(fail));
     byId("spec-confirm").addEventListener("click", () => confirmSpec().catch(fail));
     byId("spec-build").addEventListener("click", () => buildSpec().catch(fail));
-    request("GET", "/api/spec").then((result) => {
-      if (result.ok) render(result.body);
-      else setStatus(result.body.error || "Unable to load the drawing spec", true);
-    }).catch(fail);
+    loadSpec().catch(fail);
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
   else init();
