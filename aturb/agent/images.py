@@ -16,6 +16,7 @@ from aturb.agent.types import ImageInput
 MAX_SIDE_PX = 1600  # starting default
 MAX_BYTES = 4_000_000  # starting default
 JPEG_QUALITIES = (85, 70, 55, 40, 25)  # starting default
+MAX_IMAGES_PER_REQUEST = 4  # starting default: matches hosted VLM 4-image request caps
 
 
 def prepare_image(

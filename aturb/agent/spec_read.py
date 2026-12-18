@@ -20,7 +20,7 @@ from aturb.agent.spec_prompt import (
 from aturb.agent.trace import TraceRecorder
 from aturb.agent.types import ImageInput, ModelRequest
 
-DEFAULT_IMAGE_CAP = 5  # starting default; neither image nor model module declares a cap
+DEFAULT_IMAGE_CAP = 5  # starting default; fallback when no module declares a cap
 TILE_OVERLAP_RATIO = 0.05  # starting default
 PDF_RENDER_SCALE = 2.0  # starting default
 

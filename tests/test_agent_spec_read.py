@@ -9,7 +9,6 @@ import pytest
 from PIL import Image
 
 from aturb.agent import images as image_module
-from aturb.agent import model as model_module
 from aturb.agent.spec import load_spec
 from aturb.agent.spec_prompt import SpecParseError, parse_drawing_read_reply
 from aturb.agent.spec_read import prepare_drawing_images, read_drawing
@@ -89,16 +88,12 @@ def test_import_does_not_eagerly_import_pillow():
 
 
 def test_standard_and_oversized_png_respect_real_image_cap(tmp_path):
+    assert image_module.MAX_IMAGES_PER_REQUEST == 4
     assert len(prepare_drawing_images(_png(tmp_path / "small.png"))) == 1
     large = prepare_drawing_images(_png(tmp_path / "large.png", (2400, 1800)))
-    declared = [getattr(module, "MAX_IMAGES_PER_REQUEST", None)
-                for module in (image_module, model_module)]
-    declared = [value for value in declared if value is not None]
-    cap = min(declared) if declared else 5
-    assert len(large) <= cap
-    assert len(large) == (5 if cap >= 5 else 4)
-    assert [image.label for image in large[-4:]
-            ] == ["tile_tl", "tile_tr", "tile_bl", "tile_br"]
+    assert len(large) == 4
+    assert [image.label for image in large] == [
+        "tile_tl", "tile_tr", "tile_bl", "tile_br"]
 
 
 def test_four_image_cap_omits_overview(tmp_path, monkeypatch):
