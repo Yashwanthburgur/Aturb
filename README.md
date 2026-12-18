@@ -132,6 +132,34 @@ serves the flat pattern as a DXF at `GET /api/flat-pattern/dxf`; the panel's
 `thickness_mm`, `bend_count`, `k_factor`, `method`, `dxf`), and the DXF is
 written next to the part when the build succeeds.
 
+## Drawing intake and visual review
+
+### 2D drawing → confirmed spec → verified 3D model
+
+- `aturb spec` and the viewer / FreeCAD **Attach Drawing** workflow read a
+  drawing twice and reconcile the readings into a declarative spec.
+- Confirmation is an explicit human gate: an unknown projection angle or open
+  unknowns block confirmation, and `aturb construct --spec` requires a confirmed
+  spec before it builds.
+- After construction, the confirmed spec is checked against the measured
+  `result.toml`; the CLI and Drawing Spec panel show the resulting pass/fail
+  checks. See the [Phase 23 plan](docs/PHASE23_PLAN.md) and
+  [drawing-spec boundary](docs/adr/0022-drawing-spec-boundary.md).
+
+### Visual self-critique and SheetMetal flat patterns
+
+- An optional `[agent.vision]` configuration enables the visual critic with the
+  user's own multimodal endpoint; the commented template is in
+  [`aturb.example.toml`](aturb.example.toml). The critic reviews rendered
+  multi-view contact sheets, and bounded auto-repair preserves the last
+  numerically verified revision when a repair fails.
+- The FreeCAD pack preserves native SheetMetal bend and flange features while
+  producing the flat pattern used by the existing DXF export.
+
+The observed visual-critic and drawing-reader runs are recorded in the
+[Phase 22 baseline](docs/PHASE22_BASELINE.md) and
+[Phase 23 baseline](docs/PHASE23_BASELINE.md).
+
 ## Benchmarks
 
 ### The committed test and evaluation suite

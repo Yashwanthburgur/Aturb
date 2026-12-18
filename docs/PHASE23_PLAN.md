@@ -1,5 +1,16 @@
 # Phase 23 — Eyes: drawing intake and confirmed engineering intent
 
+## Status
+
+- **Phase 23A (Eyes core + CLI): Implemented.**
+- **Phase 23B (Viewer API, browser panel, FreeCAD `#AturbDockPanel`
+  `DrawingSpecCard`, and `aturb construct --spec`): Implemented.**
+- **Dual-read semantic reconciliation + 4-image tiling cap: Implemented.**
+
+The drawing-spec boundary is recorded in
+[ADR 0022](adr/0022-drawing-spec-boundary.md), and the observed reader results
+are in the [Phase 23 baseline](PHASE23_BASELINE.md).
+
 ## Purpose
 
 Phase 23 reads drawings into declarative intent: no operations layer, geometry

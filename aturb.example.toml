@@ -43,9 +43,10 @@ stream = true                           # starting default
 # Render the built part to <workspace>/renders/ after a verified build and
 # record the views in the manifest. Set to false to skip rendering.
 render_views = true                     # starting default
-# Optional. The vision role is used for image inputs. Every key it names
-# overrides the matching [agent] key; every key it omits falls back to
-# [agent]. Delete the section to use [agent] for everything.
+# Optional BYOK multimodal endpoint for the Phase 22 Visual Critic and Phase 23
+# Drawing Reader. Every key it names overrides the matching [agent] key; every
+# key it omits falls back to [agent]. Leave the section commented for text-only
+# behavior with [agent] alone.
 # [agent.vision]
 # provider = "openai_compatible"          # starting default
 # model = ""                              # the vision model identifier to send
