@@ -63,145 +63,175 @@
           <h1>ATURB viewer</h1>
           <span class="badge" id="status-badge">unknown</span>
         </header>
-        <section class="panel-section" id="run-panel">
-          <h2>Run</h2>
-          <dl class="fact-list" id="run-facts"></dl>
-        </section>
-        <section class="panel-section" id="usage-panel">
-          <h2>Usage</h2>
-          <dl class="fact-list" id="usage-facts"></dl>
-          <p class="note" id="usage-note" hidden></p>
-        </section>
-        <section class="panel-section" id="build-panel">
-          <h2>Build outcome</h2>
-          <dl class="fact-list" id="build-facts"></dl>
-          <p class="error-text" id="build-error" hidden></p>
-          <h3>Advisory convention findings</h3>
-          <ul class="finding-list" id="convention-list"></ul>
-        </section>
-        <section class="panel-section" id="geometry-panel">
-          <h2>Measured geometry</h2>
-          <dl class="fact-list" id="geometry-facts"></dl>
-          <h3>Holes</h3>
-          <ul class="hole-list" id="hole-list"></ul>
-        </section>
-        <section class="panel-section" id="artifacts-panel">
-          <h2>Artifacts</h2>
-          <ul class="artifact-list" id="artifact-list"></ul>
-        </section>
-        <section class="panel-section" id="flat-pattern-panel" hidden>
-          <h2>Flat pattern</h2>
-          <dl class="fact-list" id="flat-pattern-facts"></dl>
-          <p class="error-text" id="flat-pattern-error" hidden></p>
-          <a
-            class="artifact-link flat-pattern-download"
-            id="flat-pattern-download"
-            href="/api/flat-pattern/dxf"
-            download
-            >Download flat DXF</a
-          >
-        </section>
-        <section class="panel-section" id="construct-panel">
-          <h2>Construct (multi-step)</h2>
-          <label for="construct-input">Requirement</label>
-          <textarea
-            id="construct-input"
-            class="construct-input"
-            rows="3"
-            placeholder="A U-channel bracket with two 90-degree flanges..."
-          ></textarea>
-          <button
-            type="button"
-            class="tool-button construct-submit"
-            id="construct-submit"
-          >
-            Construct
+        <nav class="inspector-tabs" id="inspector-tabs" role="tablist">
+          <button type="button" class="inspector-tab is-active" data-tab="work">
+            Work
           </button>
-          <p class="note" id="construct-status" hidden></p>
-          <div id="construct-steps" class="construct-steps"></div>
-        </section>
-        <section class="panel-section" id="spec-panel">
-          <details id="spec-drawer" open>
-            <summary>
-              Drawing Spec
-              <span class="spec-badge" id="spec-badge">No drawing</span>
-            </summary>
-            <div class="spec-body">
-              <div class="spec-actions">
-                <label class="spec-file-label" for="spec-file"
-                  >Attach Drawing</label
+          <button type="button" class="inspector-tab" data-tab="drawing">
+            From Drawing <span class="tab-dot" id="spec-tab-dot" hidden></span>
+          </button>
+          <button type="button" class="inspector-tab" data-tab="inspect">
+            Inspect
+          </button>
+        </nav>
+        <div class="tab-pane" data-tab-pane="work">
+          <section id="prompt-panel" class="panel-section" hidden></section>
+          <section class="panel-section" id="flat-pattern-panel" hidden>
+            <h2>Flat pattern</h2>
+            <dl class="fact-list" id="flat-pattern-facts"></dl>
+            <p class="error-text" id="flat-pattern-error" hidden></p>
+            <a
+              class="artifact-link flat-pattern-download"
+              id="flat-pattern-download"
+              href="/api/flat-pattern/dxf"
+              download
+              >Download flat DXF</a
+            >
+          </section>
+          <section class="panel-section" id="construct-panel">
+            <details class="sub-drawer">
+              <summary>Multi-step Construct</summary>
+              <h2>Construct (multi-step)</h2>
+              <label for="construct-input">Requirement</label>
+              <textarea
+                id="construct-input"
+                class="construct-input"
+                rows="3"
+                placeholder="A U-channel bracket with two 90-degree flanges..."
+              ></textarea>
+              <button
+                type="button"
+                class="tool-button construct-submit"
+                id="construct-submit"
+              >
+                Construct
+              </button>
+              <p class="note" id="construct-status" hidden></p>
+              <div id="construct-steps" class="construct-steps"></div>
+            </details>
+          </section>
+          <section class="panel-section" id="trace-panel">
+            <details id="trace-drawer" open>
+              <summary>
+                Agent Trace
+                <span class="trace-summary" id="trace-summary"
+                  >No runs yet</span
                 >
-                <input
-                  id="spec-file"
-                  type="file"
-                  accept=".png,.jpg,.jpeg,.pdf"
-                  hidden
-                />
-                <button type="button" class="tool-button" id="spec-read">
-                  Read Drawing
-                </button>
-              </div>
-              <div id="spec-content" hidden>
-                <pre class="spec-pre" id="spec-text"></pre>
-                <label for="spec-projection">Projection angle</label>
-                <select id="spec-projection">
-                  <option value="unknown">unknown</option>
-                  <option value="first">first</option>
-                  <option value="third">third</option>
-                </select>
-                <div id="spec-unknowns"></div>
-                <label id="spec-allow-row" hidden><input type="checkbox" id="spec-allow-unresolved" /> Allow remaining open unknowns (confirm anyway)</label>
+              </summary>
+              <div class="trace-list" id="trace-list"></div>
+            </details>
+          </section>
+        </div>
+        <div class="tab-pane" data-tab-pane="drawing" hidden>
+          <section class="panel-section" id="spec-panel">
+            <details id="spec-drawer" open>
+              <summary>
+                Drawing Spec
+                <span class="spec-badge" id="spec-badge">No drawing</span>
+              </summary>
+              <div class="spec-body">
                 <div class="spec-actions">
-                  <button type="button" class="tool-button" id="spec-confirm">
-                    Confirm Spec
-                  </button>
-                  <button
-                    type="button"
-                    class="tool-button"
-                    id="spec-build"
-                    disabled
+                  <label class="spec-file-label" for="spec-file"
+                    >Attach Drawing</label
                   >
-                    Build from Confirmed Spec
+                  <input
+                    id="spec-file"
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.pdf"
+                    hidden
+                  />
+                  <button type="button" class="tool-button" id="spec-read">
+                    Read Drawing
                   </button>
+                </div>
+                <div id="spec-content" hidden>
+                  <pre class="spec-pre" id="spec-text"></pre>
+                  <label for="spec-projection">Projection angle</label>
+                  <select id="spec-projection">
+                    <option value="unknown">unknown</option>
+                    <option value="first">first</option>
+                    <option value="third">third</option>
+                  </select>
+                  <div id="spec-unknowns"></div>
+                  <label id="spec-allow-row" class="spec-allow-row" hidden
+                    ><input type="checkbox" id="spec-allow-unresolved" /> Allow
+                    remaining open unknowns (confirm anyway)</label
+                  >
+                  <div class="spec-actions">
+                    <button type="button" class="tool-button" id="spec-confirm">
+                      Confirm Spec
+                    </button>
+                    <button
+                      type="button"
+                      class="tool-button"
+                      id="spec-build"
+                      disabled
+                    >
+                      Build from Confirmed Spec
+                    </button>
+                  </div>
                 </div>
                 <p class="note" id="spec-status" hidden></p>
               </div>
+            </details>
+          </section>
+        </div>
+        <div class="tab-pane" data-tab-pane="inspect" hidden>
+          <section id="history-panel" class="panel-section" hidden>
+            <div class="pending-review" id="pending-review" hidden>
+              <h2 class="pending-title" id="pending-title">Pending review</h2>
+              <pre class="pending-report" id="pending-report"></pre>
+              <div class="pending-actions">
+                <button
+                  type="button"
+                  class="pending-button pending-approve"
+                  id="pending-approve"
+                >
+                  Approve
+                </button>
+                <button
+                  type="button"
+                  class="pending-button pending-reject"
+                  id="pending-reject"
+                >
+                  Reject
+                </button>
+              </div>
+              <p class="note" id="pending-status" hidden></p>
             </div>
-          </details>
-        </section>
-        <section class="panel-section" id="trace-panel">
-          <details id="trace-drawer" open>
-            <summary>
-              Agent Trace
-              <span class="trace-summary" id="trace-summary">No runs yet</span>
-            </summary>
-            <div class="trace-list" id="trace-list"></div>
-          </details>
-        </section>
-        <section id="prompt-panel" class="panel-section" hidden></section>
-        <section id="history-panel" class="panel-section" hidden>
-          <div class="pending-review" id="pending-review" hidden>
-            <h2 class="pending-title" id="pending-title">Pending review</h2>
-            <pre class="pending-report" id="pending-report"></pre>
-            <div class="pending-actions">
-              <button
-                type="button"
-                class="pending-button pending-approve"
-                id="pending-approve"
-              >
-                Approve
-              </button>
-              <button
-                type="button"
-                class="pending-button pending-reject"
-                id="pending-reject"
-              >
-                Reject
-              </button>
-            </div>
-            <p class="note" id="pending-status" hidden></p>
-          </div>
-        </section>
+          </section>
+          <section class="panel-section" id="geometry-panel">
+            <h2>Measured geometry</h2>
+            <dl class="fact-list" id="geometry-facts"></dl>
+            <h3>Holes</h3>
+            <ul class="hole-list" id="hole-list"></ul>
+          </section>
+          <section class="panel-section" id="artifacts-panel">
+            <h2>Artifacts</h2>
+            <ul class="artifact-list" id="artifact-list"></ul>
+          </section>
+          <section class="panel-section" id="telemetry-panel">
+            <details class="sub-drawer">
+              <summary>Technical Run Details</summary>
+              <section class="panel-section" id="run-panel">
+                <h2>Run</h2>
+                <dl class="fact-list" id="run-facts"></dl>
+              </section>
+              <section class="panel-section" id="usage-panel">
+                <h2>Usage</h2>
+                <dl class="fact-list" id="usage-facts"></dl>
+                <p class="note" id="usage-note" hidden></p>
+              </section>
+              <section class="panel-section" id="build-panel">
+                <h2>Build outcome</h2>
+                <dl class="fact-list" id="build-facts"></dl>
+                <p class="error-text" id="build-error" hidden></p>
+                <h3>Advisory convention findings</h3>
+                <ul class="finding-list" id="convention-list"></ul>
+              </section>
+            </details>
+          </section>
+        </div>
       </aside>
     </div>
     <script src="/math3d.js"></script>

@@ -42,6 +42,12 @@
     current = payload;
     const badge = byId("spec-badge"), content = byId("spec-content"),
       build = byId("spec-build"), confirm = byId("spec-confirm");
+    const dot = byId("spec-tab-dot");
+    if (dot) {
+      const dotConfirmed = Boolean(payload && payload.spec && payload.spec.status === "confirmed");
+      dot.hidden = !(payload && payload.present);
+      dot.className = "tab-dot " + (dotConfirmed ? "tab-dot-ok" : "tab-dot-pending");
+    }
     if (!payload || !payload.present) {
       badge.textContent = "No drawing"; badge.className = "spec-badge";
       content.hidden = true; build.disabled = true; confirm.disabled = true;
@@ -129,6 +135,16 @@
     } else { setStatus(result.body.error || "The build was refused", true); }
   };
   const init = () => {
+    document.querySelectorAll("#inspector-tabs .inspector-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("#inspector-tabs .inspector-tab").forEach((b) => {
+          b.classList.toggle("is-active", b === btn);
+        });
+        document.querySelectorAll(".tab-pane").forEach((pane) => {
+          pane.hidden = pane.dataset.tabPane !== btn.dataset.tab;
+        });
+      });
+    });
     byId("spec-file").addEventListener("change", (event) => {
       selectedFile = event.target.files && event.target.files[0] ? event.target.files[0] : null;
       setStatus(selectedFile ? selectedFile.name : "", false);
