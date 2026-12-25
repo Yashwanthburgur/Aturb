@@ -74,12 +74,20 @@
     byId("spec-projection").disabled = busy;
     const unknowns = byId("spec-unknowns");
     unknowns.textContent = "";
-    (spec.unknowns || []).filter((item) => !item.resolved_answer).forEach((item) => {
+    const openUnknowns = (spec.unknowns || []).filter((item) => !item.resolved_answer);
+    openUnknowns.forEach((item) => {
+      const wrap = document.createElement("div");
+      wrap.className = "spec-unknown";
+      const label = document.createElement("label");
+      label.textContent = item.question;
       const input = document.createElement("input");
       input.dataset.unknownId = item.id;
       Object.assign(input, { placeholder: item.question, disabled: busy });
-      unknowns.appendChild(input);
+      wrap.appendChild(label);
+      wrap.appendChild(input);
+      unknowns.appendChild(wrap);
     });
+    byId("spec-allow-row").hidden = (openUnknowns.length === 0);
     build.disabled = busy || !confirmed;
     confirm.disabled = busy;
     byId("spec-read").disabled = byId("spec-file").disabled = busy;
@@ -105,9 +113,9 @@
     setStatus("Confirming spec...", false);
     const result = await run(request("POST", "/api/spec/confirm", {
       overrides: { projection_angle: byId("spec-projection").value },
-      answers, allow_unresolved: false,
+      answers, allow_unresolved: Boolean(byId("spec-allow-unresolved").checked),
     }));
-    if (result.ok) { render(result.body); setStatus("Spec confirmed.", false); }
+    if (result.ok) { render(result.body); setStatus("Spec confirmed — Build is now unlocked.", false); }
     else { setStatus(result.body.error || "Confirmation was refused", true); }
   };
   const buildSpec = async () => {

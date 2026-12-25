@@ -141,7 +141,6 @@
                   Read Drawing
                 </button>
               </div>
-              <p class="note" id="spec-status" hidden></p>
               <div id="spec-content" hidden>
                 <pre class="spec-pre" id="spec-text"></pre>
                 <label for="spec-projection">Projection angle</label>
@@ -151,6 +150,7 @@
                   <option value="third">third</option>
                 </select>
                 <div id="spec-unknowns"></div>
+                <label id="spec-allow-row" hidden><input type="checkbox" id="spec-allow-unresolved" /> Allow remaining open unknowns (confirm anyway)</label>
                 <div class="spec-actions">
                   <button type="button" class="tool-button" id="spec-confirm">
                     Confirm Spec
@@ -164,6 +164,7 @@
                     Build from Confirmed Spec
                   </button>
                 </div>
+                <p class="note" id="spec-status" hidden></p>
               </div>
             </div>
           </details>
