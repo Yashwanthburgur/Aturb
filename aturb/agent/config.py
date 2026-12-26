@@ -56,7 +56,7 @@ DEFAULTS: dict[str, object] = {
 
 CRITIC_DEFAULTS: dict[str, object] = {
     "enabled": True,  # starting default
-    "auto_repair": True,  # starting default; Phase 22 live gate passed
+    "auto_repair": False,  # starting default; ADR-0025 until clean-control FP rate <= 0.05
     "max_repairs_per_step": 1,  # starting default
     "construction_budget_factor": 1.0,  # starting default
 }

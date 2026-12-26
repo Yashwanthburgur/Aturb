@@ -20,7 +20,7 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "aturb.example.toml"
 def test_critic_defaults_reflect_the_passed_phase22_gate():
     assert critic_settings({}) == {
         "enabled": True,
-        "auto_repair": True,
+        "auto_repair": False,
         "max_repairs_per_step": 1,
         "construction_budget_factor": 1.0,
     }
@@ -76,5 +76,5 @@ def test_explicit_client_creation_uses_agent_fallback(monkeypatch):
 def test_example_config_loads_with_critic_defaults():
     with EXAMPLE.open("rb") as handle:
         cfg = tomllib.load(handle)
-    assert critic_settings(cfg)["auto_repair"] is True
+    assert critic_settings(cfg)["auto_repair"] is False
     assert has_explicit_vision_config(cfg) is False
