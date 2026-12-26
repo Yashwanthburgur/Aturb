@@ -137,11 +137,14 @@ def _call(client, request, settings, images, trace, estimated, pass_index, attem
         float(settings.get("input_price_per_mtok", 0.0)),
         float(settings.get("output_price_per_mtok", 0.0)))
     if trace is not None:
+        reasoning_chars = int(getattr(response, "reasoning_chars", 0) or 0)
         trace.record("spec", "llm_response", "LLM reader call", "ok",
                      duration_ms=int((time.perf_counter() - started) * 1000), payload={
                          "input_tokens": response.input_tokens,
                          "output_tokens": response.output_tokens, "cost_usd": cost,
-                         "response_chars": len(response.text)})
+                         "response_chars": len(response.text),
+                         "content_chars": len(response.text),
+                         "reasoning_chars": reasoning_chars})
     return response, cost
 
 

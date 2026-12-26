@@ -38,7 +38,8 @@ def test_extra_body_omitted_when_empty() -> None:
         seen.append(body)
         return _response_json()
 
-    client = HttpModelClient("https://example.test/v1", "m", "k", transport=transport)
+    client = HttpModelClient("https://example.test/v1",
+                             "m", "k", transport=transport)
     client.complete(_request())
     assert set(seen[0]) == {"model", "messages", "max_tokens", "stream"}
 
@@ -96,7 +97,8 @@ def test_reasoning_chars_and_content_chars_non_streaming() -> None:
     def transport(url, body, headers, timeout):
         return _response_json(content="hello", reasoning_content="think123")
 
-    client = HttpModelClient("https://example.test/v1", "m", "k", transport=transport)
+    client = HttpModelClient("https://example.test/v1",
+                             "m", "k", transport=transport)
     resp = client.complete(_request())
     assert resp.reasoning_chars == len("think123")
     assert resp.content_chars == len("hello")
@@ -121,3 +123,43 @@ def test_reasoning_chars_streaming_payload() -> None:
     resp = client.complete(_request())
     assert resp.reasoning_chars == 5
     assert resp.content_chars == 2
+
+
+def test_traced_model_client_records_reasoning_and_content_chars() -> None:
+    from aturb.agent.trace import TracedModelClient, TraceRecorder
+    from aturb.agent.types import ModelResponse
+
+    events: list[dict[str, Any]] = []
+
+    class _FakeClient:
+        def complete(self, request: ModelRequest) -> ModelResponse:
+            return ModelResponse(
+                text="print(1)", input_tokens=11, output_tokens=22, reasoning_chars=42,
+            )
+
+    recorder = TraceRecorder(observer=events.append)
+    TracedModelClient(_FakeClient(), recorder,
+                      phase="generate").complete(_request())
+    payload = [e for e in events if e["kind"] == "llm_response"][0]["payload"]
+    assert payload["reasoning_chars"] == 42
+    assert payload["content_chars"] == len("print(1)")
+
+
+def test_spec_reader_records_reasoning_and_content_chars() -> None:
+    from aturb.agent.spec_read import _call
+    from aturb.agent.trace import TraceRecorder
+    from aturb.agent.types import ModelResponse
+
+    events: list[dict[str, Any]] = []
+
+    class _FakeClient:
+        def complete(self, request: ModelRequest) -> ModelResponse:
+            return ModelResponse(
+                text="spec-ok", input_tokens=5, output_tokens=9, reasoning_chars=17,
+            )
+
+    recorder = TraceRecorder(observer=events.append)
+    _call(_FakeClient(), _request(), {}, (), recorder, 100, 1, 1)
+    payload = [e for e in events if e["kind"] == "llm_response"][0]["payload"]
+    assert payload["reasoning_chars"] == 17
+    assert payload["content_chars"] == len("spec-ok")

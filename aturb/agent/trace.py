@@ -209,6 +209,8 @@ class TracedModelClient:
                 "input_tokens": response.input_tokens,
                 "output_tokens": response.output_tokens, "cost_usd": cost,
                 "response_preview": text, "response_chars": len(response.text),
+                "content_chars": len(response.text),
+                "reasoning_chars": int(getattr(response, "reasoning_chars", 0) or 0),
                 "stop_reason": str(getattr(response, "stop_reason", "") or ""),
             })
         return response
