@@ -125,3 +125,97 @@ def test_step_snapshot_supports_single_solid_and_face_type_counts() -> None:
     )
     assert no_faces.passed is None
     assert no_faces.note == "not measurable"
+
+
+def test_trace_check_never_marks_verify_focus_as_passed() -> None:
+    from types import SimpleNamespace
+
+    from aturb.agent.construct import _trace_check
+    from aturb.agent.construct_plan import ConstructionPlan, ConstructionStep
+    from aturb.agent.trace import TraceRecorder
+
+    plan = ConstructionPlan(
+        part_id="part0001",
+        summary="Test",
+        steps=(ConstructionStep(
+            step_id="step_01",
+            title="Base",
+            instruction="Build base",
+            verify_focus="four M6 mounting holes on 80 mm pitch",
+        ),),
+    )
+    generated = SimpleNamespace(
+        status="ok",
+        build_status="ok",
+        stop_reason="passed",
+        geometry=SimpleNamespace(
+            is_valid=True, is_single_solid=True,
+            volume=50000.0, bbox_size=(100.0, 50.0, 10.0), holes=(),
+        ),
+        step_path=None,
+    )
+    events: list[dict] = []
+    recorder = TraceRecorder(observer=events.append)
+    _trace_check(recorder, plan, 0, generated)
+    ev = [e for e in events if e["kind"] == "step_check"][0]
+    assert ev["status"] == "ok"
+    assert ev["payload"]["intent"] == "four M6 mounting holes on 80 mm pitch"
+    assert ev["payload"]["intent_measured"] is False
+    assert all(
+        c["expectation"] != "four M6 mounting holes on 80 mm pitch"
+        for c in ev["payload"]["checks"]
+    )
+
+
+def test_trace_check_measures_expectations_and_warns_on_mismatch() -> None:
+    from types import SimpleNamespace
+
+    from aturb.agent.construct import _trace_check
+    from aturb.agent.construct_plan import ConstructionPlan, ConstructionStep
+    from aturb.agent.step_checks import snapshot_from_generate
+    from aturb.agent.trace import TraceRecorder
+
+    plan = ConstructionPlan(
+        part_id="part0001",
+        summary="Two steps",
+        steps=(
+            ConstructionStep(
+                step_id="step_01", title="Base", instruction="Base",
+                expect=(StepExpectation("bbox_x", "=", 100.0),),
+            ),
+            ConstructionStep(
+                step_id="step_02", title="Holes", instruction="Add 4 holes",
+                expect=(StepExpectation("hole_count", "+", 4.0),),
+            ),
+        ),
+    )
+    gen1 = SimpleNamespace(
+        status="ok", build_status="ok", stop_reason="passed", step_path=None,
+        geometry=SimpleNamespace(
+            is_valid=True, is_single_solid=True,
+            volume=50000.0, bbox_size=(100.0, 50.0, 10.0), holes=(),
+        ),
+    )
+    gen2 = SimpleNamespace(
+        status="ok", build_status="ok", stop_reason="passed", step_path=None,
+        geometry=SimpleNamespace(
+            is_valid=True, is_single_solid=True,
+            volume=49000.0, bbox_size=(100.0, 50.0, 10.0), holes=("h1", "h2"),
+        ),
+    )
+    snap1 = snapshot_from_generate(gen1)
+    snap2 = snapshot_from_generate(gen2)
+    events: list[dict] = []
+    recorder = TraceRecorder(observer=events.append)
+
+    res1 = _trace_check(recorder, plan, 0, gen1, before=None, after=snap1)
+    assert len(res1) == 1 and res1[0]["passed"] is True
+
+    res2 = _trace_check(recorder, plan, 1, gen2, before=snap1, after=snap2)
+    assert len(res2) == 1 and res2[0]["passed"] is False
+    assert res2[0]["measured_before"] == 0.0
+    assert res2[0]["measured_after"] == 2.0
+
+    step_events = [e for e in events if e["kind"] == "step_check"]
+    assert step_events[0]["status"] == "ok"
+    assert step_events[1]["status"] == "warn"

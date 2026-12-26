@@ -26,6 +26,13 @@ from aturb.agent.revisions import (
     read_manifest,
     read_part_source,
 )
+from aturb.agent.step_checks import (
+    StepCheck,
+    StepSnapshot,
+    format_expectation,
+    measure_expectation,
+    snapshot_from_generate,
+)
 from aturb.agent.trace import TraceRecorder
 
 
@@ -92,6 +99,7 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
 
     records: list[ConstructStepRecord] = []
     completed = 0
+    prev_snapshot: StepSnapshot | None = None
     first = plan.steps[0]
     trace.record("construct", "step_start", f"Step 1/{len(plan.steps)} · {first.title}",
                  "running", step_index=1, payload={"step_id": first.step_id})
@@ -99,11 +107,14 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
         _step_one_requirement(plan), workspace, client, runner,
         settings, pack, timeout_s, part_id=part_id, trace=trace, step_index=1)
     write_generate_manifest(generated)
-    _trace_check(trace, plan, 0, generated)
+    after_snapshot = snapshot_from_generate(generated)
+    step1_checks = _trace_check(
+        trace, plan, 0, generated, before=None, after=after_snapshot)
     _add(totals, generated.input_tokens,
          generated.output_tokens, generated.cost_usd)
     if generated.status != "ok":
-        records.append(_record(first, generated, settings, workspace))
+        records.append(_record(first, generated, settings, workspace,
+                               step_checks=step1_checks))
         return _finish(part_id, workspace, "error", False, completed,
                        len(plan.steps), first.step_id, _active(workspace),
                        generated.stop_reason, generated.error, plan, records, totals)
@@ -117,7 +128,9 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
     records.append(_record(
         first, outcome.generated or generated, settings, workspace,
         revision_id=outcome.revision_id or history.active_revision,
-        critic=outcome.record))
+        critic=outcome.record, step_checks=step1_checks))
+    prev_snapshot = snapshot_from_generate(
+        outcome.generated or generated) or after_snapshot
 
     for index, step in enumerate(plan.steps[1:], start=1):
         trace.record("construct", "step_start",
@@ -138,12 +151,16 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
                            len(plan.steps), step.step_id, _active(workspace),
                            "edit_error", str(exc), plan, records, totals)
         generated = edited.generate
-        _trace_check(trace, plan, index, generated)
+        after_snapshot = snapshot_from_generate(generated)
+        step_checks = _trace_check(
+            trace, plan, index, generated,
+            before=prev_snapshot, after=after_snapshot)
         _add(totals, generated.input_tokens, generated.output_tokens,
              generated.cost_usd)
         records.append(_record(step, generated, settings, workspace,
                                revision_id=edited.revision_id,
-                               status=edited.status, error=edited.error))
+                               status=edited.status, error=edited.error,
+                               step_checks=step_checks))
         if not edited.promoted:
             return _finish(part_id, workspace, "error", False, completed,
                            len(plan.steps), step.step_id, edited.active_revision,
@@ -157,26 +174,67 @@ def _construct_part(requirement: str, part_id: str, workspace: Path, client,
         records[-1] = _record(
             step, outcome.generated or generated, settings, workspace,
             revision_id=outcome.revision_id or edited.revision_id,
-            status=edited.status, error=edited.error, critic=outcome.record)
+            status=edited.status, error=edited.error, critic=outcome.record,
+            step_checks=step_checks)
+        prev_snapshot = snapshot_from_generate(
+            outcome.generated or generated) or after_snapshot
         completed += 1
     return _finish(part_id, workspace, "ok", True, completed, len(plan.steps),
                    "", _active(workspace), "built", "", plan, records, totals)
 
 
-def _trace_check(trace, plan: ConstructionPlan, index: int, generated) -> None:
+def _trace_check(
+    trace,
+    plan: ConstructionPlan,
+    index: int,
+    generated,
+    *,
+    before: StepSnapshot | None = None,
+    after: StepSnapshot | None = None,
+) -> tuple[dict, ...]:
     step = plan.steps[index]
     geometry = generated.geometry
     valid = bool(
         geometry is not None and geometry.is_valid and geometry.is_single_solid)
-    checks = [{"expectation": "valid single solid", "passed": valid,
-               "actual": generated.build_status or generated.status}]
+    checks: list[dict] = [{
+        "expectation": "valid single solid",
+        "key": "single_solid",
+        "op": "=",
+        "expected": 1.0,
+        "measured_before": None,
+        "measured_after": 1.0 if valid else 0.0,
+        "passed": valid,
+        "measured": True,
+        "actual": generated.build_status or generated.status,
+        "note": "",
+    }]
+    measured_records: list[dict] = []
+    any_failed = False
+    for exp in step.expect:
+        chk: StepCheck = measure_expectation(exp, before, after)
+        entry = {
+            **chk.to_dict(),
+            "expectation": format_expectation(exp),
+            "measured": chk.passed is not None,
+            "actual": (
+                "not measured" if chk.measured_after is None
+                else f"{chk.measured_after:g}"
+            ),
+        }
+        checks.append(entry)
+        measured_records.append(entry)
+        if chk.passed is False:
+            any_failed = True
+    payload: dict = {"checks": checks}
     if step.verify_focus:
-        checks.append({"expectation": step.verify_focus,
-                       "passed": generated.status == "ok",
-                       "actual": generated.stop_reason or generated.status})
-    trace.record("construct", "step_check", f"{step.step_id} expectations",
-                 "ok" if all(check["passed"] for check in checks) else "error",
-                 step_index=index + 1, payload={"checks": checks})
+        payload["intent"] = step.verify_focus
+        payload["intent_measured"] = False
+    status = "error" if not valid else ("warn" if any_failed else "ok")
+    trace.record(
+        "construct", "step_check", f"{step.step_id} expectations",
+        status, step_index=index + 1, payload=payload,
+    )
+    return tuple(measured_records)
 
 
 def _step_one_requirement(plan: ConstructionPlan) -> str:
@@ -207,14 +265,16 @@ def _step_edit_instruction(plan: ConstructionPlan, index: int) -> str:
 
 def _record(step: ConstructionStep, generated, settings: dict, workspace: Path,
             *, revision_id: str = "", status: str = "", error: str = "",
-            critic: dict | None = None):
+            critic: dict | None = None,
+            step_checks: tuple[dict, ...] = ()):
     cap = int(settings.get("max_output_tokens", 0) or 0)
     final = int(generated.final_output_tokens or 0)
     return ConstructStepRecord(
         step.step_id, step.title, status or generated.status, revision_id,
         generated.attempts, generated.input_tokens, generated.output_tokens,
         final, final / cap if cap else 0.0, _source_lines(workspace),
-        generated.cost_usd, generated.stop_reason, error or generated.error, critic)
+        generated.cost_usd, generated.stop_reason, error or generated.error, critic,
+        step_checks)
 
 
 def _source_lines(workspace: Path) -> int:

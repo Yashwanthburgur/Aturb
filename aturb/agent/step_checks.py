@@ -175,3 +175,60 @@ def measure_expectation(
     if exp.op == "decrease":
         return StepCheck(exp.key, exp.op, exp.value, m_before, m_after, delta < -tol, "")
     return StepCheck(exp.key, exp.op, exp.value, m_before, m_after, abs(delta) <= tol, "")
+
+
+def format_expectation(exp: StepExpectation) -> str:
+    """Return a concise human-readable label for one StepExpectation."""
+    if exp.value is None:
+        return f"{exp.key} {exp.op}"
+    return f"{exp.key} {exp.op} {exp.value:g}"
+
+
+def snapshot_from_generate(generated: Any) -> StepSnapshot | None:
+    """Build a measured StepSnapshot from a GenerateResult.
+
+    Uses independent STEP analysis when a readable STEP file is present, and
+    falls back to ``generated.geometry`` for offline stub runners.
+    """
+    if generated is None:
+        return None
+    geometry = getattr(generated, "geometry", None)
+    single_solid: bool | None = None
+    if geometry is not None:
+        single_solid = bool(
+            getattr(geometry, "is_valid", False)
+            and getattr(geometry, "is_single_solid", False)
+        )
+    step_path = getattr(generated, "step_path", None)
+    if step_path is not None:
+        from pathlib import Path
+
+        path = Path(step_path)
+        if path.is_file():
+            try:
+                from aturb.verify.engineering import analyze_step
+                from aturb.verify.faces import face_type_counts
+                from aturb.verify.step import StepLoadError, load_step
+            except ImportError:
+                pass
+            else:
+                try:
+                    report = analyze_step(path)
+                    faces = face_type_counts(load_step(path))
+                except (StepLoadError, OSError):
+                    pass
+                else:
+                    return StepSnapshot(
+                        engineering=report,
+                        single_solid=single_solid,
+                        faces=faces,
+                    )
+    if geometry is None:
+        return None
+    holes = getattr(geometry, "holes", ())
+    eng = {
+        "bbox_size": getattr(geometry, "bbox_size", None),
+        "volume": getattr(geometry, "volume", None),
+        "hole_count": len(holes) if isinstance(holes, (list, tuple)) else None,
+    }
+    return StepSnapshot(engineering=eng, single_solid=single_solid, faces=None)

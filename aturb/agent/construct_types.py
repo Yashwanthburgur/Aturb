@@ -46,6 +46,7 @@ class ConstructStepRecord:
     stop_reason: str
     error: str = ""
     critic: dict | None = None
+    step_checks: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True)
