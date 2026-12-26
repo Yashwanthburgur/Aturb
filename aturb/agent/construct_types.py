@@ -7,7 +7,24 @@ import shutil
 from dataclasses import dataclass
 from pathlib import Path
 
-from aturb.agent.construct_plan import ConstructionPlan
+from aturb.agent.construct_plan import (
+    FACES_KEY_PREFIX,
+    MEASURABLE_KEYS,
+    OPS,
+    ConstructionPlan,
+    StepExpectation,
+    is_measurable_key,
+)  # noqa: F401
+
+__all__ = [
+    "ConstructionPlan",
+    "FACES_KEY_PREFIX",
+    "MEASURABLE_KEYS",
+    "OPS",
+    "StepExpectation",
+    "is_measurable_key",
+]
+
 from aturb.agent.record import toml_string
 from aturb.agent.revisions import MANIFEST_FILE_NAME, active_revision_dir
 from aturb.workspace.io import atomic_write_text

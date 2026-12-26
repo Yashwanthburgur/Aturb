@@ -18,6 +18,30 @@ from aturb.workspace.io import atomic_write_text
 MIN_PLAN_STEPS = 1  # starting default
 MAX_PLAN_STEPS = 8  # starting default
 
+MEASURABLE_KEYS = (
+    "hole_count", "bbox_x", "bbox_y", "bbox_z", "volume", "single_solid",
+)
+FACES_KEY_PREFIX = "faces_"
+OPS = ("=", "+", "-", "increase", "decrease", "unchanged")
+
+
+def is_measurable_key(key: str) -> bool:
+    """True when a key names a built-in measured fact or a faces_<type> count."""
+    if not isinstance(key, str):
+        return False
+    if key in MEASURABLE_KEYS:
+        return True
+    return key.startswith(FACES_KEY_PREFIX) and len(key) > len(FACES_KEY_PREFIX)
+
+
+@dataclass(frozen=True)
+class StepExpectation:
+    """One neutral, measurable expectation attached to a construction plan step."""
+
+    key: str
+    op: str
+    value: float | None = None
+
 
 @dataclass(frozen=True)
 class ConstructionStep:
@@ -25,6 +49,7 @@ class ConstructionStep:
     title: str
     instruction: str
     verify_focus: str = ""
+    expect: tuple[StepExpectation, ...] = ()
 
 
 @dataclass(frozen=True)
