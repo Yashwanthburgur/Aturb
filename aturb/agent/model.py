@@ -66,6 +66,8 @@ def request_with_retries(
     timeout: float,
     max_retries: int,
     sleep_fn: Callable[[float], None],
+    *,
+    max_timeout_retries: int = MAX_TIMEOUT_RETRIES,
 ) -> str:
     """Use the shared retry loop with a smaller budget for timeouts."""
     timeout_attempts = 0
@@ -77,7 +79,7 @@ def request_with_retries(
         except (urllib.error.URLError, TimeoutError) as exc:
             if _is_timeout(exc):
                 timeout_attempts += 1
-                if timeout_attempts >= 1 + MAX_TIMEOUT_RETRIES:
+                if timeout_attempts >= 1 + max_timeout_retries:
                     raise _TimeoutRetryExhausted(exc) from exc
             raise
 
@@ -143,6 +145,7 @@ class HttpModelClient:
         max_retries: int = MAX_HTTP_RETRIES,
         sleep_fn: Callable[[float], None] = time.sleep,
         stream: bool = False,
+        max_timeout_retries: int = MAX_TIMEOUT_RETRIES,  # starting default
     ) -> None:
         """Take the configuration of the call and the transport that makes it."""
         self.base_url = base_url
@@ -162,6 +165,7 @@ class HttpModelClient:
         self.extra_body = dict(extra_body) if extra_body else {}
         self.max_retries = max_retries
         self.sleep_fn = sleep_fn
+        self.max_timeout_retries = max_timeout_retries
 
     @classmethod
     def from_settings(
@@ -171,6 +175,7 @@ class HttpModelClient:
         *,
         transport: Transport | None = None,
         timeout: float | None = None,
+        max_timeout_retries: int | None = None,
     ) -> "HttpModelClient":
         """Build a client from the agent settings of a configuration.
 
@@ -180,6 +185,9 @@ class HttpModelClient:
         """
         request_timeout = float(settings.get(
             "request_timeout_s", DEFAULT_TIMEOUT_S))
+        resolved_max_timeout_retries = (
+            int(settings.get("max_timeout_retries", MAX_TIMEOUT_RETRIES))
+            if max_timeout_retries is None else max_timeout_retries)
         return cls(
             base_url=str(settings["base_url"]),
             model=str(settings["model"]),
@@ -190,6 +198,7 @@ class HttpModelClient:
             reasoning_effort=str(settings.get("reasoning_effort", "")),
             extra_body=settings.get("extra_body"),
             stream=bool(settings.get("stream", False)),
+            max_timeout_retries=resolved_max_timeout_retries,
         )
 
     def complete(self, request: ModelRequest) -> ModelResponse:
@@ -205,14 +214,15 @@ class HttpModelClient:
             try:
                 text = request_with_retries(
                     self.transport, url, body, headers, self.timeout,
-                    self.max_retries, self.sleep_fn)
+                    self.max_retries, self.sleep_fn,
+                    max_timeout_retries=self.max_timeout_retries)
             except _TimeoutRetryExhausted as exc:
                 raise exc.original from exc
-        except urllib.error.HTTPError as exc:
-            raise AgentError(
-                self._safe(
-                    f"{self._label()} request failed with HTTP status {exc.code}: {exc.reason}")
-            ) from None
+            except urllib.error.HTTPError as exc:
+                raise AgentError(
+                    self._safe(
+                        f"{self._label()} request failed with HTTP status {exc.code}: {exc.reason}")
+                ) from None
         except TimeoutError as exc:
             detail = str(exc).strip()
             suffix = f": {detail}" if detail else ""
@@ -221,6 +231,13 @@ class HttpModelClient:
                     f"{self._label()} request timed out after {self.timeout} s{suffix}")
             ) from None
         except urllib.error.URLError as exc:
+            if _is_timeout(exc):
+                detail = str(exc.reason).strip()
+                suffix = f": {detail}" if detail else ""
+                raise AgentError(
+                    self._safe(
+                        f"{self._label()} request timed out after {self.timeout} s{suffix}")
+                ) from None
             raise AgentError(
                 self._safe(f"{self._label()} request failed: {exc.reason}")
             ) from None

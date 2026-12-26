@@ -127,10 +127,15 @@ def _call(client, request, settings, images, trace, estimated, pass_index, attem
     started = time.perf_counter()
     try:
         response = client.complete(request)
-    except Exception:
+    except Exception as exc:
         if trace is not None:
-            trace.record("spec", "llm_response", "LLM reader call", "error",
-                         payload={"response_chars": 0})
+            elapsed_ms = int((time.perf_counter() - started) * 1000)
+            is_timeout = isinstance(
+                exc, TimeoutError) or "timed out" in str(exc).lower()
+            kind = "timeout" if is_timeout else "llm_response"
+            title = "LLM reader call timed out" if is_timeout else "LLM reader call"
+            trace.record("spec", kind, title, "error", duration_ms=elapsed_ms,
+                         payload={"error_summary": str(exc), "response_chars": 0})
         raise
     cost = compute_cost_usd(
         response.input_tokens, response.output_tokens,
