@@ -9,7 +9,12 @@ from __future__ import annotations
 
 import pytest
 
-from aturb.agent.config import agent_settings, read_api_key
+from aturb.agent.config import (
+    AgentConfigError,
+    agent_settings,
+    read_api_key,
+    vision_settings,
+)
 from aturb.agent.types import AgentError
 from aturb.config import ConfigError
 
@@ -33,6 +38,7 @@ DEFAULTS = {
     "image_token_estimate": 1500,
     "render_views": True,
     "stream": True,
+    "extra_body": {},
 }
 
 OVERRIDES = {
@@ -57,7 +63,27 @@ OVERRIDES = {
     "stream": False,
 }
 
+OVERRIDES["extra_body"] = {"temperature": 0.7}
+
 KEY = "secret-key-must-not-be-logged"
+
+
+def _cfg(agent: dict | None = None) -> dict:
+    section = dict(BASE_AGENT)
+    if agent is not None:
+        section.update(agent)
+    return {"agent": section}
+
+
+BASE_AGENT = {
+    "provider": "openai_compatible",
+    "model": "text-model",
+    "base_url": "https://text.example.invalid/v1",
+    "api_key_env": "TEXT_KEY",
+    "max_input_tokens": 20000,
+    "max_output_tokens": 8000,
+    "max_cost_usd": 0.50,
+}
 
 
 def test_the_defaults_are_filled_in():
@@ -232,3 +258,63 @@ def test_a_bad_reasoning_effort_is_also_an_agent_error():
     """A refused reasoning effort is an agent error, as every other setting is."""
     with pytest.raises(AgentError):
         agent_settings({"agent": {"reasoning_effort": 3}})
+
+
+def test_extra_body_defaults_to_empty_dict():
+    """The extra body defaults to an empty dict."""
+    settings = agent_settings({})
+
+    assert settings["extra_body"] == {}
+
+
+def test_extra_body_is_taken_from_the_configuration():
+    """A named extra body is kept as it is."""
+    settings = agent_settings({"agent": {"extra_body": {"temperature": 0.7}}})
+
+    assert settings["extra_body"] == {"temperature": 0.7}
+
+
+def test_extra_body_must_be_a_table():
+    """A non-table extra body is refused."""
+    with pytest.raises(AgentConfigError):
+        agent_settings({"agent": {"extra_body": "not a table"}})
+
+
+def test_extra_body_must_have_non_empty_string_keys():
+    """A non-string or empty key in the extra body is refused."""
+    for value in ({1: "x"}, {"": "x"}):
+        with pytest.raises(AgentConfigError):
+            agent_settings({"agent": {"extra_body": value}})
+
+
+def test_extra_body_must_not_hold_reserved_keys():
+    """A reserved key in the extra body is refused."""
+    for key in ("model", "messages", "max_tokens", "stream", "stream_options"):
+        with pytest.raises(AgentConfigError):
+            agent_settings({"agent": {"extra_body": {key: "x"}}})
+
+
+def test_extra_body_is_a_fresh_copy():
+    """The returned extra body is a copy, so DEFAULTS is never mutated."""
+    settings = agent_settings({"agent": {"extra_body": {"temperature": 0.7}}})
+    settings["extra_body"]["temperature"] = 0.2
+
+    assert agent_settings({})["extra_body"] == {}
+
+
+def test_vision_can_override_extra_body():
+    """[agent.vision] can override extra_body."""
+    settings = vision_settings(
+        _cfg({"vision": {"extra_body": {"temperature": 0.7}}}))
+
+    assert settings["extra_body"] == {"temperature": 0.7}
+    assert settings["sources"]["extra_body"] == "agent.vision"
+
+
+def test_vision_can_override_reasoning_effort():
+    """[agent.vision] can override reasoning_effort."""
+    settings = vision_settings(
+        _cfg({"vision": {"reasoning_effort": "high"}}))
+
+    assert settings["reasoning_effort"] == "high"
+    assert settings["sources"]["reasoning_effort"] == "agent.vision"

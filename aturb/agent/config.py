@@ -50,6 +50,7 @@ DEFAULTS: dict[str, object] = {
     "image_token_estimate": 1500,  # starting default
     "render_views": True,  # starting default
     "stream": True,  # starting default
+    "extra_body": {},  # starting default
 }
 
 
@@ -87,6 +88,7 @@ def agent_settings(cfg: dict) -> dict:
     _validate_stream(settings)
     settings["reasoning_effort"] = _reasoning_effort(
         settings["reasoning_effort"])
+    settings["extra_body"] = _extra_body(settings["extra_body"])
     return settings
 
 
@@ -118,6 +120,28 @@ def _validate_stream(settings: dict) -> None:
     value = settings["stream"]
     if not isinstance(value, bool):
         raise AgentError("the agent setting 'stream' must be a boolean")
+
+
+def _extra_body(value: object) -> dict:
+    """Return the extra body of the settings, or refuse the value.
+
+    The extra body must be a dict with non-empty string keys, and it may not
+    hold any of the reserved keys the client sets itself. A fresh copy is
+    returned so DEFAULTS is never mutated.
+    """
+    if not isinstance(value, dict):
+        raise AgentConfigError(
+            "the agent setting 'extra_body' must be a table")
+    for key in value:
+        if not isinstance(key, str) or not key:
+            raise AgentConfigError(
+                "the agent setting 'extra_body' must have non-empty string keys")
+    reserved = {"model", "messages", "max_tokens", "stream", "stream_options"}
+    for key in value:
+        if key in reserved:
+            raise AgentConfigError(
+                f"the agent setting 'extra_body' must not hold the reserved key {key!r}")
+    return dict(value)
 
 
 def _reasoning_effort(value: object) -> str:
@@ -202,6 +226,8 @@ VISION_KEYS = (
     "max_cost_usd",
     "request_timeout_s",
     "stream",
+    "reasoning_effort",
+    "extra_body",
 )
 
 

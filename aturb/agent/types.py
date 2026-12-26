@@ -70,12 +70,20 @@ class ModelResponse:
     """The response that comes back from the model.
 
     ``text`` is the answer, and the two token counts are the ones the provider
-    reported.
+    reported. ``reasoning_chars`` is the number of characters of reasoning
+    text the response carried, and ``content_chars`` is the number of
+    characters of the answer.
     """
 
     text: str
     input_tokens: int
     output_tokens: int
+    reasoning_chars: int = 0
+
+    @property
+    def content_chars(self) -> int:
+        """Return the number of characters of the answer."""
+        return len(self.text)
 
 
 class ModelClient(Protocol):

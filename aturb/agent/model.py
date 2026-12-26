@@ -12,7 +12,9 @@ diagnostic instead of hanging silently.
 
 The reasoning effort is the one optional field of the request body. It is sent
 only when the configuration names one, so a request without one is exactly the
-request that was sent before.
+request that was sent before. The extra body is the other optional part: when
+the configuration names one, its items are copied into the request body
+verbatim, except the reserved keys the client sets itself.
 
 The transport is a parameter, so the tests never touch the network. The default
 transport is the one that talks to the provider over `urllib.request`.
@@ -36,6 +38,9 @@ CHAT_COMPLETIONS_PATH = "/chat/completions"
 REDACTED = "<redacted>"
 DEFAULT_TIMEOUT_S = 300.0  # starting default
 MAX_TIMEOUT_RETRIES = 1  # starting default
+RESERVED_BODY_KEYS = frozenset({
+    "model", "messages", "max_tokens", "stream", "stream_options",
+})
 
 Transport = Callable[[str, dict[str, Any], dict[str, str], float], str]
 
@@ -134,6 +139,7 @@ class HttpModelClient:
         endpoint: str = CHAT_COMPLETIONS_PATH,  # starting default
         provider: str = "",  # starting default
         reasoning_effort: str = "",  # starting default
+        extra_body: dict[str, Any] | None = None,  # starting default
         max_retries: int = MAX_HTTP_RETRIES,
         sleep_fn: Callable[[float], None] = time.sleep,
         stream: bool = False,
@@ -153,6 +159,7 @@ class HttpModelClient:
         self.endpoint = endpoint
         self.provider = provider
         self.reasoning_effort = reasoning_effort
+        self.extra_body = dict(extra_body) if extra_body else {}
         self.max_retries = max_retries
         self.sleep_fn = sleep_fn
 
@@ -181,6 +188,7 @@ class HttpModelClient:
             transport=transport,
             provider=str(settings["provider"]),
             reasoning_effort=str(settings.get("reasoning_effort", "")),
+            extra_body=settings.get("extra_body"),
             stream=bool(settings.get("stream", False)),
         )
 
@@ -229,7 +237,10 @@ class HttpModelClient:
 
         The reasoning effort is optional: it is sent only when the
         configuration names one, so a request without one carries exactly the
-        fields it carried before. A request without images carries the prompt
+        fields it carried before. The extra body is optional too: when it is
+        empty the body is exactly the body that was sent before, and when it
+        is not, its items are copied in verbatim, except the reserved keys
+        the body already carries. A request without images carries the prompt
         as a plain string, exactly as before; a request with images carries a
         list of content parts, one text part followed by one image part per
         image, in order.
@@ -244,6 +255,11 @@ class HttpModelClient:
             body["stream_options"] = {"include_usage": True}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
+        if self.extra_body:
+            for key, value in self.extra_body.items():
+                if key in RESERVED_BODY_KEYS:
+                    continue
+                body[key] = value
         return body
 
     def _user_content(self, request: ModelRequest) -> Any:
@@ -292,10 +308,16 @@ class HttpModelClient:
         if not _is_count(output_tokens):
             raise AgentError(
                 f"the {self._label()} response has no output token count")
+        message = _first_choice(payload).get("message")
+        message = message if isinstance(message, dict) else {}
+        reasoning = message.get(
+            "reasoning_content") or message.get("reasoning")
+        reasoning_chars = len(reasoning) if isinstance(reasoning, str) else 0
         return ModelResponse(
             text=answer,
             input_tokens=input_tokens,
             output_tokens=output_tokens,
+            reasoning_chars=reasoning_chars,
         )
 
     def _label(self) -> str:
