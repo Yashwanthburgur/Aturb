@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import tomllib
 from dataclasses import dataclass
@@ -57,6 +58,7 @@ class ConstructionPlan:
     part_id: str
     summary: str
     steps: tuple[ConstructionStep, ...]
+    notes: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -110,6 +112,14 @@ Return strict JSON in one fenced ```json block with this shape:
 {{"summary": "short plan summary", "steps": [{{"title": "step title",
 "instruction": "complete build instruction", "verify_focus": "what to verify"}}]}}
 
+Each step may also include an optional `"expect"` list of measurable checks using
+only whitelisted keys (`hole_count`, `bbox_x`, `bbox_y`, `bbox_z`, `volume`,
+`single_solid`, or `faces_<type>`) and ops (`=`, `+`, `-`, `increase`,
+`decrease`, `unchanged`). Omit `"value"` for `increase`/`decrease`/`unchanged`.
+Example:
+`"expect": [{{"key": "hole_count", "op": "+", "value": 4}},
+{{"key": "single_solid", "op": "=", "value": 1}}]`
+
 If a critical blocking ambiguity prevents planning, reply with one line starting
 with ASK: followed by one short question and no JSON.
 
@@ -139,6 +149,46 @@ def _json_object(text: str) -> dict:
         raise ValueError(f"the plan response is invalid JSON: {exc}") from exc
 
 
+def _parse_step_expect(raw: object, step_id: str,
+                       notes: list[str]) -> tuple[StepExpectation, ...]:
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        notes.append(f"{step_id}: dropped non-list expect field")
+        return ()
+    parsed: list[StepExpectation] = []
+    for idx, entry in enumerate(raw):
+        if not isinstance(entry, dict):
+            notes.append(f"{step_id}: dropped expect[{idx}] (not an object)")
+            continue
+        key = str(entry.get("key", "")).strip()
+        op = str(entry.get("op", "")).strip()
+        if not is_measurable_key(key):
+            notes.append(f"{step_id}: dropped unmeasurable key {key!r}")
+            continue
+        if op not in OPS:
+            notes.append(
+                f"{step_id}: dropped unsupported op {op!r} for {key!r}")
+            continue
+        raw_val = entry.get("value")
+        value: float | None = None
+        if op in {"=", "+", "-"}:
+            if key == "single_solid" and op == "=" and isinstance(raw_val, bool):
+                value = 1.0 if raw_val else 0.0
+            elif isinstance(raw_val, bool) or not isinstance(raw_val, (int, float)):
+                notes.append(
+                    f"{step_id}: dropped {key!r} {op!r} (numeric value required)")
+                continue
+            elif not math.isfinite(float(raw_val)):
+                notes.append(
+                    f"{step_id}: dropped {key!r} {op!r} (non-finite value)")
+                continue
+            else:
+                value = float(raw_val)
+        parsed.append(StepExpectation(key=key, op=op, value=value))
+    return tuple(parsed)
+
+
 def _plan_from_data(data: dict, part_id: str, max_steps: int) -> ConstructionPlan:
     if not part_id.strip():
         raise ValueError("the plan part_id must not be empty")
@@ -148,6 +198,12 @@ def _plan_from_data(data: dict, part_id: str, max_steps: int) -> ConstructionPla
     if not MIN_PLAN_STEPS <= len(steps) <= max_steps:
         raise ValueError(
             f"the plan must contain {MIN_PLAN_STEPS}..{max_steps} steps")
+    notes: list[str] = []
+    raw_notes = data.get("notes")
+    if isinstance(raw_notes, list):
+        for item in raw_notes:
+            if isinstance(item, str):
+                notes.append(item)
     result = []
     for index, item in enumerate(steps, start=1):
         if not isinstance(item, dict):
@@ -157,12 +213,15 @@ def _plan_from_data(data: dict, part_id: str, max_steps: int) -> ConstructionPla
         if not title or not instruction:
             raise ValueError(
                 f"step {index} needs a non-empty title and instruction")
+        step_id = f"step_{index:02d}"
+        expect = _parse_step_expect(item.get("expect"), step_id, notes)
         result.append(ConstructionStep(
-            step_id=f"step_{index:02d}", title=title, instruction=instruction,
-            verify_focus=str(item.get("verify_focus", "")).strip()))
+            step_id=step_id, title=title, instruction=instruction,
+            verify_focus=str(item.get("verify_focus", "")).strip(),
+            expect=expect))
     return ConstructionPlan(
         part_id=part_id, summary=str(data.get("summary", "")).strip(),
-        steps=tuple(result))
+        steps=tuple(result), notes=tuple(notes))
 
 
 def plan_construction(requirement: str, part_id: str, client, settings: dict, *,
@@ -222,11 +281,23 @@ def save_plan(plan: ConstructionPlan, path: Path) -> Path:
     """Write a deterministic LF TOML plan."""
     lines = [f"part_id = {toml_string(plan.part_id)}",
              f"summary = {toml_string(plan.summary)}"]
+    if plan.notes:
+        lines.append(
+            f"notes = [{', '.join(toml_string(n) for n in plan.notes)}]")
     for step in plan.steps:
         lines.extend(["", "[[steps]]", f"step_id = {toml_string(step.step_id)}",
                       f"title = {toml_string(step.title)}",
                       f"instruction = {toml_string(step.instruction)}",
                       f"verify_focus = {toml_string(step.verify_focus)}"])
+        if step.expect:
+            items = []
+            for exp in step.expect:
+                parts = [
+                    f"key = {toml_string(exp.key)}", f"op = {toml_string(exp.op)}"]
+                if exp.value is not None:
+                    parts.append(f"value = {exp.value!r}")
+                items.append("{" + ", ".join(parts) + "}")
+            lines.append(f"expect = [{', '.join(items)}]")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     atomic_write_text(path, "\n".join(lines) + "\n")

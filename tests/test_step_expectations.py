@@ -49,3 +49,71 @@ def test_measurable_keys_and_ops_whitelists() -> None:
     assert not is_measurable_key("faces_")
     assert not is_measurable_key("unknown_metric")
     assert not is_measurable_key("")
+
+
+def test_parse_plan_with_valid_and_invalid_expectations() -> None:
+    from aturb.agent.construct_plan import build_plan_prompt, parse_plan_response
+
+    prompt = build_plan_prompt("A 100x50x5 mm plate with 4 holes", "part0001")
+    assert "hole_count" in prompt
+    assert "faces_<type>" in prompt
+
+    raw = '''```json
+{
+  "summary": "Two-step plate",
+  "steps": [
+    {
+      "title": "Base plate",
+      "instruction": "Create 100x50x5 mm plate",
+      "verify_focus": "plate dimensions",
+      "expect": [
+        {"key": "bbox_x", "op": "=", "value": 100},
+        {"key": "single_solid", "op": "=", "value": true},
+        {"key": "bogus_metric", "op": "=", "value": 1},
+        {"key": "volume", "op": "approx", "value": 500}
+      ]
+    },
+    {
+      "title": "Holes",
+      "instruction": "Add 4 corner holes",
+      "expect": [
+        {"key": "hole_count", "op": "+", "value": 4},
+        {"key": "volume", "op": "decrease"},
+        {"key": "faces_cylinder", "op": "+", "value": "bad"}
+      ]
+    }
+  ]
+}
+```'''
+    plan = parse_plan_response(raw, "part0001")
+    assert plan.steps[0].expect == (
+        StepExpectation("bbox_x", "=", 100.0),
+        StepExpectation("single_solid", "=", 1.0),
+    )
+    assert plan.steps[1].expect == (
+        StepExpectation("hole_count", "+", 4.0),
+        StepExpectation("volume", "decrease", None),
+    )
+    assert len(plan.notes) == 3
+    assert any("bogus_metric" in n for n in plan.notes)
+    assert any("approx" in n for n in plan.notes)
+    assert any("numeric value required" in n for n in plan.notes)
+
+
+def test_parse_plan_missing_expect_and_toml_roundtrip(tmp_path) -> None:
+    from aturb.agent.construct_plan import load_plan, parse_plan_response, save_plan
+
+    raw = '{"summary": "Simple", "steps": [{"title": "Base", "instruction": "Make box"}]}'
+    plan = parse_plan_response(raw, "part0001")
+    assert plan.steps[0].expect == ()
+    assert plan.notes == ()
+
+    with_expect = parse_plan_response(
+        '{"summary": "S", "steps": [{"title": "Base", "instruction": "Box", '
+        '"expect": [{"key": "bbox_x", "op": "=", "value": 80}, '
+        '{"key": "volume", "op": "increase"}]}]}',
+        "part0001",
+    )
+    path = save_plan(with_expect, tmp_path / "plan.toml")
+    loaded = load_plan(path)
+    assert loaded.steps[0].expect == with_expect.steps[0].expect
