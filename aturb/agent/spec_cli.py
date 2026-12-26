@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from aturb.agent.config import has_explicit_vision_config, vision_settings
+from aturb.agent.config import has_explicit_vision_config, reader_settings
 from aturb.agent.spec import confirm_spec, load_spec, render_spec_markdown, save_spec
 from aturb.agent.spec_check import verify_result_manifest
 from aturb.agent.spec_read import read_drawing
@@ -51,10 +51,10 @@ def _read(args, client_factory) -> int:
             print(
                 "spec read requires explicit [agent.vision] config or --allow-agent-fallback")
             return 2
-        settings = vision_settings(cfg)
+        settings = reader_settings(cfg)
         if client_factory is None:
-            from aturb.agent.model import vision_client_from_config
-            client = vision_client_from_config(cfg)
+            from aturb.agent.model import reader_client_from_config
+            client = reader_client_from_config(cfg)
         else:
             client = client_factory(settings)
         result = read_drawing(args.image, args.out, client=client, settings=settings,

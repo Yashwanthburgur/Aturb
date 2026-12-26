@@ -409,3 +409,11 @@ def vision_client_from_config(cfg: dict) -> HttpModelClient:
 
     settings = vision_settings(cfg)
     return HttpModelClient.from_settings(settings, read_api_key(settings))
+
+
+def reader_client_from_config(cfg: dict) -> HttpModelClient:
+    """Build the drawing-reader client from configuration."""
+    from aturb.agent.config import read_api_key, reader_settings
+
+    settings = reader_settings(cfg)
+    return HttpModelClient.from_settings(settings, read_api_key(settings))

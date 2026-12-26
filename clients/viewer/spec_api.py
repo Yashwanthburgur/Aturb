@@ -8,7 +8,7 @@ import threading
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
 
-from aturb.agent.config import has_explicit_vision_config, vision_settings
+from aturb.agent.config import has_explicit_vision_config, reader_settings
 from aturb.agent.spec import (
     confirm_spec,
     load_spec,
@@ -125,14 +125,14 @@ class SpecService:
         self._client_factory = client_factory
 
     def _client_and_settings(self, cfg: dict):
-        settings = vision_settings(cfg)
+        settings = reader_settings(cfg)
         if self._client_factory is not None:
             return settings, self._client_factory(settings)
         _require(has_explicit_vision_config(cfg),
                  "spec read requires explicit [agent.vision] configuration; "
                  "set [agent.vision] model/provider/base_url or inject a vision client")
-        from aturb.agent.model import vision_client_from_config
-        return settings, vision_client_from_config(cfg)
+        from aturb.agent.model import reader_client_from_config
+        return settings, reader_client_from_config(cfg)
 
     get_spec = staticmethod(spec_payload)
 

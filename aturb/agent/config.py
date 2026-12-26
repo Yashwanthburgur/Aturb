@@ -230,6 +230,9 @@ VISION_KEYS = (
     "extra_body",
 )
 
+READER_DEFAULT_TIMEOUT_S = 600.0  # starting default
+READER_DEFAULT_MAX_TIMEOUT_RETRIES = 0  # starting default
+
 
 def vision_settings(cfg: dict) -> dict:
     """Return the settings of the vision role, with the agent defaults filled in.
@@ -251,7 +254,7 @@ def vision_settings(cfg: dict) -> dict:
         raise AgentError(
             "the 'agent.vision' section of the configuration is not a table")
     merged = {key: value for key, value in section.items()
-              if key not in {"vision", "critic"}}
+              if key not in {"vision", "critic", "reader"}}
     for key in VISION_KEYS:
         if key in vision:
             merged[key] = vision[key]
@@ -260,6 +263,45 @@ def vision_settings(cfg: dict) -> dict:
         key: ("agent.vision" if key in vision else "agent")
         for key in settings
     }
+    return settings
+
+
+def reader_settings(cfg: dict) -> dict:
+    """Return settings for the drawing-reader role.
+
+    Inherits ``[agent.vision]`` and ``[agent]``, overrides keys named in
+    ``[agent.reader]``, defaults ``request_timeout_s`` to 600 s when neither
+    ``[agent.vision]`` nor ``[agent.reader]`` sets it, and defaults
+    ``max_timeout_retries`` to 0 so a timed-out read is not retried blindly.
+    """
+    base = vision_settings(cfg)
+    agent = cfg.get("agent", {})
+    reader = agent.get("reader", {})
+    if not isinstance(reader, dict):
+        raise AgentError(
+            "the 'agent.reader' section of the configuration is not a table")
+    merged = {key: value for key, value in base.items() if key != "sources"}
+    sources = dict(base["sources"])
+    if sources.get("request_timeout_s") != "agent.vision":
+        merged["request_timeout_s"] = READER_DEFAULT_TIMEOUT_S
+        sources["request_timeout_s"] = "reader.default"
+    for key in VISION_KEYS:
+        if key in reader:
+            merged[key] = reader[key]
+            sources[key] = "agent.reader"
+    if "timeout_s" in reader and "request_timeout_s" not in reader:
+        merged["request_timeout_s"] = reader["timeout_s"]
+        sources["request_timeout_s"] = "agent.reader"
+    settings = agent_settings({"agent": merged})
+    retries = reader.get("max_timeout_retries",
+                         READER_DEFAULT_MAX_TIMEOUT_RETRIES)
+    if isinstance(retries, bool) or not isinstance(retries, int) or retries < 0:
+        raise AgentError(
+            "the reader setting 'max_timeout_retries' must be a non-negative integer")
+    settings["max_timeout_retries"] = retries
+    sources["max_timeout_retries"] = (
+        "agent.reader" if "max_timeout_retries" in reader else "reader.default")
+    settings["sources"] = sources
     return settings
 
 

@@ -162,7 +162,7 @@ def test_spec_cli_read_show_confirm_and_check(tmp_path, monkeypatch, capsys):
     out = tmp_path / "out"
     client = _Client([_reply(projection="unknown")])
     monkeypatch.setattr(
-        "aturb.agent.model.vision_client_from_config", lambda cfg: client)
+        "aturb.agent.model.reader_client_from_config", lambda cfg: client)
     config = _config(tmp_path / "config.toml")
     assert main(["spec", "read", str(drawing), "--out", str(out),
                  "--config", str(config), "--passes", "1"]) == 0
