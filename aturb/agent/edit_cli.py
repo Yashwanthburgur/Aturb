@@ -70,6 +70,7 @@ def run_edit_command(
     """
     from aturb.agent.change_report import format_change_report
     from aturb.agent.config import agent_settings
+    from aturb.agent.drift import parse_drift_config
     from aturb.agent.edit import edit_part
     from aturb.agent.types import AgentError
     from aturb.config import ConfigError, active_pack, timeout_s
@@ -86,7 +87,8 @@ def run_edit_command(
         result = edit_part(
             Path(args.workspace), args.instruction, client, runner, settings,
             manifests[name], timeout_s(cfg),
-            require_approval=not args.auto_approve)
+            require_approval=not args.auto_approve,
+            drift_config=parse_drift_config(cfg))
     except (AgentError, ConfigError, PackError, RevisionError, OSError,
             ValueError) as exc:
         print(f"error: {exc}", file=sys.stderr)

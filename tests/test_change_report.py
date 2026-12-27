@@ -17,6 +17,7 @@ from pathlib import Path
 import pytest
 
 from aturb.agent.change_report import ChangeReport, diff_params
+from aturb.agent.drift import DriftAdvisory
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MODULE_PATH = REPO_ROOT / "aturb" / "agent" / "change_report.py"
@@ -31,6 +32,7 @@ KEYS = (
     "dfm_new",
     "dfm_resolved",
     "warnings",
+    "drift_advisories",
 )
 
 FULL_REPORT = ChangeReport(
@@ -59,6 +61,7 @@ def test_a_default_report_is_empty():
     ("dfm_new", ("DFM2",)),
     ("dfm_resolved", ("DFM1",)),
     ("warnings", ("a warning",)),
+    ("drift_advisories", (DriftAdvisory("X", "1", "2", "drift", "", "msg"),)),
 ])
 def test_a_report_with_only_context_is_empty(field, value):
     """Context alone is not a change, so the report stays empty."""

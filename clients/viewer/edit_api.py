@@ -165,6 +165,7 @@ class EditService:
     def _edit(self, workspace: LoadedWorkspace, instruction: str
               ) -> tuple[LoadedWorkspace | None, dict]:
         """Resolve the seams, run the edit and reload the workspace."""
+        from aturb.agent.drift import parse_drift_config
         from aturb.agent.edit import edit_part
 
         base_root = _base_root(workspace)
@@ -177,6 +178,7 @@ class EditService:
             if name not in manifests:
                 raise ApiError(422, "the active pack is not installed")
             runner = load_runner(name, cfg, self._packs_root)
+            drift_cfg = parse_drift_config(cfg)
             seconds = timeout_s(cfg)
             api_key = read_api_key(settings)
             client = self._client_factory(settings, api_key)
@@ -188,7 +190,8 @@ class EditService:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
         try:
             result = edit_part(base_root, instruction, client, runner, settings,
-                               manifests[name], seconds, require_approval=True)
+                               manifests[name], seconds, require_approval=True,
+                               drift_config=drift_cfg)
         except RevisionError as exc:
             raise ApiError(422, sanitize_message(str(exc), settings)) from None
         except Exception as exc:

@@ -197,3 +197,63 @@ def test_drift_advisory_round_trip():
         message="RELIEF_WIDTH_MM changed (1.0 -> 1.5) as a coupled parameter of THICKNESS_MM",
     )
     assert DriftAdvisory.from_dict(item.to_dict()) == item
+
+
+def test_edit_part_persists_coupled_advisories_and_excludes_from_warnings(tmp_path):
+    from aturb.agent.change_report import read_change_report
+
+    before_src = (
+        "# Units: millimetres\n# --- PARAMS ---\n"
+        "THICKNESS_MM = 2.0\nRELIEF_WIDTH_MM = 1.0\nLENGTH_MM = 120.0\n"
+        "# --- END PARAMS ---\n"
+    )
+    after_src = (
+        "# Units: millimetres\n# --- PARAMS ---\n"
+        "THICKNESS_MM = 3.0\nRELIEF_WIDTH_MM = 1.5\nLENGTH_MM = 130.0\n"
+        "# --- END PARAMS ---\n"
+    )
+    workspace = tmp_path / "workspace"
+    gen = generate_part(
+        "Build a bracket", workspace, _FakeClient(before_src),
+        StubRunner(settings={}, pack_dir=STUB_PACK.pack_dir),
+        _settings(), STUB_PACK, timeout_s=60, part_id="part0001",
+    )
+    write_generate_manifest(gen)
+    (workspace / "aturb.toml").write_text(
+        '[drift.coupled]\nTHICKNESS_MM = ["RELIEF_WIDTH_MM"]\n',
+        encoding="utf-8",
+    )
+    result = edit_part(
+        workspace, "Increase thickness to 3 mm", _FakeClient(after_src),
+        StubRunner(settings={}, pack_dir=STUB_PACK.pack_dir),
+        _settings(), STUB_PACK, timeout_s=60, require_approval=False,
+    )
+    assert result.status == "ok" and result.promoted is True
+    assert result.change_report is not None
+    by_param = {a.param: a for a in result.change_report.drift_advisories}
+    assert by_param["RELIEF_WIDTH_MM"].kind == "coupled_declared"
+    assert by_param["RELIEF_WIDTH_MM"].driver == "THICKNESS_MM"
+    assert by_param["LENGTH_MM"].kind == "drift"
+    assert len(result.change_report.warnings) == 1
+    assert "LENGTH_MM" in result.change_report.warnings[0]
+    assert "RELIEF_WIDTH_MM" not in result.change_report.warnings[0]
+
+    reloaded = read_change_report(workspace / "revisions" / result.revision_id)
+    assert reloaded == result.change_report
+    text = format_change_report(result.change_report)
+    assert "Coupled parameters:" in text
+    assert "RELIEF_WIDTH_MM" in text
+
+
+def test_legacy_change_report_without_drift_advisories_reads_cleanly(tmp_path):
+    from aturb.agent.change_report import CHANGE_REPORT_FILE, read_change_report
+
+    (tmp_path / CHANGE_REPORT_FILE).write_text(
+        'param_changes = [["LENGTH_MM", "120.0", "130.0"]]\n'
+        'warnings = ["LENGTH_MM changed"]\n',
+        encoding="utf-8",
+    )
+    report = read_change_report(tmp_path)
+    assert report is not None
+    assert report.drift_advisories == ()
+    assert report.warnings == ("LENGTH_MM changed",)

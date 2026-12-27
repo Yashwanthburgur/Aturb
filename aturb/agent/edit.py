@@ -25,7 +25,12 @@ from aturb.agent.change_report import (
     build_change_report,
     write_change_report,
 )
-from aturb.agent.drift import drift_warnings
+from aturb.agent.drift import (
+    DriftConfig,
+    classify_drift,
+    load_workspace_drift_config,
+    merge_drift_configs,
+)
 from aturb.agent.generate import DEFAULT_PART_ID, GenerateResult, generate_part
 from aturb.agent.generate_cli import write_generate_manifest
 from aturb.agent.params import extract_params, format_params_block
@@ -172,6 +177,7 @@ def edit_part(
     require_approval: bool = False,
     trace: TraceRecorder | None = None,
     step_index: int | None = None,
+    drift_config: DriftConfig | None = None,
 ) -> EditResult:
     """Edit the active revision of a workspace and record the outcome.
 
@@ -235,10 +241,11 @@ def edit_part(
         report = None
         if promoted:
             report = _change_report(parent_dir, revision_dir)
-            extra_warnings = drift_warnings(report, instruction)
-            if extra_warnings:
-                report = replace(
-                    report, warnings=report.warnings + extra_warnings)
+            after_source = _part_source_or_empty(revision_dir)
+            report = _apply_drift_classification(
+                report, instruction, workspace, source, after_source,
+                drift_config,
+            )
             try:
                 write_change_report(revision_dir, report)
             except OSError as exc:
@@ -252,7 +259,10 @@ def edit_part(
                             payload={"revision_id": revision_id,
                                      "parameter_changes": len(report.param_changes),
                                      "measured_changes": len(report.fact_changes),
-                                     "warnings": list(report.warnings)})
+                                     "warnings": list(report.warnings),
+                                     "drift_advisories": [
+                                         item.to_dict()
+                                         for item in report.drift_advisories]})
         if not promoted:
             status = "error"
             active = parent_id
@@ -291,6 +301,51 @@ def _is_promoted(generated: GenerateResult) -> bool:
             and generated.geometry is not None
             and generated.geometry.is_valid
             and generated.geometry.is_single_solid)
+
+
+def _part_source_or_empty(revision_dir: Path) -> str:
+    """Return the part source of a revision folder, or empty text if unreadable."""
+    try:
+        return read_part_source(
+            revision_dir, read_manifest(revision_dir / MANIFEST_FILE_NAME),
+        )
+    except (OSError, RevisionError, ValueError):
+        return ""
+
+
+def _apply_drift_classification(
+    report: ChangeReport,
+    instruction: str,
+    workspace: Path,
+    before_source: str,
+    after_source: str,
+    drift_config: DriftConfig | None,
+) -> ChangeReport:
+    """Attach structured drift advisories and unexplained drift warnings."""
+    extra_warnings: list[str] = []
+    try:
+        ws_config = load_workspace_drift_config(workspace)
+    except ValueError as exc:
+        extra_warnings.append(str(exc))
+        ws_config = None
+    merged = merge_drift_configs(ws_config, drift_config)
+    advisories = classify_drift(
+        report,
+        instruction,
+        config=merged,
+        before_source=before_source,
+        after_source=after_source,
+    )
+    extra_warnings.extend(
+        item.message for item in advisories if item.kind == "drift"
+    )
+    if not extra_warnings and not advisories:
+        return report
+    return replace(
+        report,
+        warnings=report.warnings + tuple(extra_warnings),
+        drift_advisories=advisories,
+    )
 
 
 def _change_report(parent_dir: Path, revision_dir: Path) -> ChangeReport:

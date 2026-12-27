@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -14,6 +15,7 @@ if TYPE_CHECKING:
 
 PARAM_FLOAT_TOL = 1e-9  # starting default
 FACT_TOL_MM = 1e-6  # starting default
+_BARE_TOML_KEY_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 def diff_params(
@@ -94,6 +96,13 @@ def diff_face_types(
     return tuple(changes)
 
 
+def _toml_key(key: str) -> str:
+    """Return a valid TOML key (bare when safe, quoted otherwise)."""
+    if _BARE_TOML_KEY_RE.match(key):
+        return key
+    return _toml_string(key)
+
+
 def _toml_value(value: Any) -> str:
     """Return the TOML text of one value of a change report."""
     if isinstance(value, bool):
@@ -104,6 +113,12 @@ def _toml_value(value: Any) -> str:
         return _toml_string(value)
     if isinstance(value, (list, tuple)):
         return "[" + ", ".join(_toml_value(item) for item in value) + "]"
+    if isinstance(value, Mapping):
+        pairs = [
+            f"{_toml_key(str(k))} = {_toml_value(v)}"
+            for k, v in value.items()
+        ]
+        return "{" + ", ".join(pairs) + "}"
     raise ValueError(f"a change report holds an unsupported value: {value!r}")
 
 

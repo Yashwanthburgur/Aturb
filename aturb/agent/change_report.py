@@ -42,6 +42,7 @@ from aturb.agent.change_report_helpers import _values_differ as _values_differ
 from aturb.agent.change_report_helpers import diff_face_types as diff_face_types
 from aturb.agent.change_report_helpers import diff_facts as diff_facts
 from aturb.agent.change_report_helpers import diff_params as diff_params
+from aturb.agent.drift import DriftAdvisory
 from aturb.agent.revisions import (
     MANIFEST_FILE_NAME,
     RevisionError,
@@ -81,6 +82,7 @@ class ChangeReport:
     dfm_new: tuple[str, ...] = ()
     dfm_resolved: tuple[str, ...] = ()
     warnings: tuple[str, ...] = ()
+    drift_advisories: tuple[DriftAdvisory, ...] = ()
 
     def is_empty(self) -> bool:
         """True when nothing changed that the report is about.
@@ -108,6 +110,7 @@ class ChangeReport:
             "dfm_new": list(self.dfm_new),
             "dfm_resolved": list(self.dfm_resolved),
             "warnings": list(self.warnings),
+            "drift_advisories": [item.to_dict() for item in self.drift_advisories],
         }
 
     @classmethod
@@ -132,6 +135,8 @@ class ChangeReport:
             dfm_new=_texts(data.get("dfm_new", ()), "dfm_new"),
             dfm_resolved=_texts(data.get("dfm_resolved", ()), "dfm_resolved"),
             warnings=_texts(data.get("warnings", ()), "warnings"),
+            drift_advisories=_drift_advisories(
+                data.get("drift_advisories", ())),
         )
 
 
@@ -191,6 +196,11 @@ def format_change_report(report: ChangeReport) -> str:
     lines.extend(_triple_section("Faces by type:", report.face_type_changes))
     lines.extend(_text_section("New DFM findings:", report.dfm_new))
     lines.extend(_text_section("Resolved DFM findings:", report.dfm_resolved))
+    coupled = tuple(
+        item.message for item in report.drift_advisories
+        if item.kind == "coupled_declared"
+    )
+    lines.extend(_text_section("Coupled parameters:", coupled))
     lines.extend(_text_section("Warnings:", report.warnings))
     lines.append(f"Unchanged parameters: {len(report.params_unchanged)}")
     return "\n".join(lines)
@@ -265,6 +275,14 @@ def _inspect_revision(label: str, revision_dir: Path) -> _Revision:
         raise ValueError(
             f"the STEP file of the {label} revision cannot be read: {exc}") from exc
     return _Revision(source=source, report=report, faces=faces)
+
+
+def _drift_advisories(entries: Any) -> tuple[DriftAdvisory, ...]:
+    """Return the structured drift advisories of a serialized change report."""
+    return tuple(
+        DriftAdvisory.from_dict(entry)
+        for entry in _entries(entries, "drift_advisories")
+    )
 
 
 def _triple_section(heading: str, entries: tuple[Any, ...]) -> list[str]:
