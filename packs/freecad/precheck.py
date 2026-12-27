@@ -11,6 +11,13 @@ BANNED_CALLS = {
     "locals", "vars", "getattr", "setattr", "delattr", "breakpoint",
 }
 BANNED_NAMES = {"__builtins__"}
+RAW_PART_PRIMITIVES = frozenset({
+    "Part::Box",
+    "Part::Cylinder",
+    "Part::Sphere",
+    "Part::Cone",
+    "Part::Torus",
+})
 
 
 def _call_target(func: ast.AST) -> tuple[str | None, str | None]:
@@ -71,3 +78,41 @@ def precheck(source: str) -> tuple[str, list[str]]:
     if reasons:
         return ("rejected_unsafe", reasons)
     return ("ok", [])
+
+
+def modeling_warnings(source: str) -> list[str]:
+    """Return non-blocking modeling hygiene advisories for a part script.
+
+    Flags non-sheet-metal scripts that instantiate raw ``Part::*`` primitives
+    without creating a ``PartDesign::Body``. Never rejects or raises on syntax
+    errors (those are handled by ``precheck``).
+    """
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+
+    uses_sheetmetal = False
+    uses_body = False
+    raw_primitives: list[str] = []
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            if any(a.name.split(".")[0] == "sheetmetal" for a in node.names):
+                uses_sheetmetal = True
+        elif isinstance(node, ast.ImportFrom):
+            if node.module and node.module.split(".")[0] == "sheetmetal":
+                uses_sheetmetal = True
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str):
+            if node.value == "PartDesign::Body":
+                uses_body = True
+            elif node.value in RAW_PART_PRIMITIVES:
+                if node.value not in raw_primitives:
+                    raw_primitives.append(node.value)
+
+    if uses_sheetmetal or uses_body or not raw_primitives:
+        return []
+    joined = ", ".join(raw_primitives)
+    return [
+        f"script uses raw primitive(s) ({joined}) without PartDesign::Body"
+    ]

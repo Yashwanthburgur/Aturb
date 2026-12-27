@@ -80,9 +80,16 @@ def main():
 
         doc.recompute()
 
-        failed = _load_state_module().failed_feature_names(doc.Objects)
+        state_mod = _load_state_module()
+        failed = state_mod.failed_feature_names(doc.Objects)
         result["native_diagnostics"]["failed_features"] = failed
         result["native_diagnostics"]["cad_version"] = str(App.Version())
+        unconsumed = state_mod.unconsumed_solid_names(doc.Objects, obj)
+        if unconsumed:
+            result["native_diagnostics"]["unconsumed_solids"] = unconsumed
+        advisories = state_mod.modeling_advisories(doc.Objects, obj)
+        if advisories:
+            result["native_diagnostics"]["modeling_advisories"] = advisories
         if failed:
             result["failure_kind"] = "invalid_geometry"
             result["error_text"] = "failed features: " + ", ".join(failed)

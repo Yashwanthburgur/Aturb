@@ -29,7 +29,7 @@ is the row that verified it.
 | ------------------------------------------------------------------------------------------ | ------------------------------------------------- | ---------------- |
 | `doc.addObject("Part::Box", "Box")`                                                        | Add a primitive to the document                   | T1.16            |
 | `doc.recompute()`                                                                          | Recompute the document after a change             | T1.16            |
-| `body.newObject("PartDesign::Body", "Body")`                                               | Create a PartDesign Body                          | T1.20            |
+| `doc.addObject("PartDesign::Body", "Body")`                                                | Create a PartDesign Body                          | T1.20            |
 | `sk.addGeometry(Part.LineSegment(p1, p2), False)`                                          | Add a line to a sketch                            | T1.20            |
 | `body.newObject("PartDesign::Pad", "Pad")`                                                 | Create a Pad feature                              | T1.20            |
 | `pad.Profile = sketch`                                                                     | Set the profile of a Pad                          | T1.20            |
@@ -68,6 +68,21 @@ material in headless FreeCAD 1.0.1 (T1.26).
 
 The names you pass to `fillet.Base` come from the selection helper below, not
 from a position you assume.
+
+## Solid-modeling discipline
+
+- For prismatic, turned, and machined solid parts (non-sheet-metal), ALWAYS
+  build inside one `PartDesign::Body` (`doc.addObject("PartDesign::Body", "Body")`)
+  using sketches with `PartDesign::Pad`, `PartDesign::Pocket`,
+  `PartDesign::Revolution`, `PartDesign::Fillet`, and `PartDesign::Chamfer`,
+  name features descriptively, and return `body` (or its final tip feature).
+- Do NOT construct multi-feature solid parts by stacking raw `Part::Box` /
+  `Part::Cylinder` primitives or leaving unconsumed loose solids in `doc`
+  alongside the returned object. Raw `Part::*` primitives are reserved for
+  simple single-primitive tests or `Part::Cut` hole tools on native
+  `sheetmetal` parts before bends.
+- Every solid created in `doc` must either be consumed by a downstream feature
+  or boolean inside the returned body/chain, or be the single returned object.
 
 ## The selection helper
 
