@@ -29,6 +29,8 @@ def add_construct_parser(subparsers) -> None:
     parser.add_argument("--plan-file", type=Path, default=None)
     parser.add_argument("--max-steps", type=int, default=MAX_PLAN_STEPS)
     parser.add_argument("--no-render", action="store_true")
+    parser.add_argument("--fail-on-expectation", action="store_true",
+                        help="fail and roll back a step when a measured expectation fails")
     critic = parser.add_mutually_exclusive_group()
     critic.add_argument("--critic", dest="critic", action="store_true",
                         help="enable visual review using the configured vision fallback")
@@ -94,7 +96,8 @@ def run_construct_command(args, cfg, packs_root, client_factory) -> int:
             manifests[name], plan=plan, plan_only=args.plan_only,
             timeout_s=timeout_s(cfg), render_views=not args.no_render,
             max_steps=args.max_steps, critic_client=critic_client,
-            critic_settings=critic_options)
+            critic_settings=critic_options,
+            fail_on_expectation=bool(getattr(args, "fail_on_expectation", False)))
     except (AgentError, ConfigError, PackError, OSError, ValueError) as exc:
         print(str(exc))
         return 2
