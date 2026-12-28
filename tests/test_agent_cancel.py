@@ -12,6 +12,8 @@ from aturb.agent.cancel import (
     check_cancelled,
     current_cancel_token,
 )
+from aturb.agent.trace import TracedModelClient, TraceRecorder, read_trace
+from aturb.agent.types import ModelRequest, ModelResponse
 
 
 class _StubClient:
@@ -76,3 +78,53 @@ def test_cancellable_client_raises_after_inflight_call_via_context_scope():
         with pytest.raises(JobCancelledError, match="cancelled mid-call"):
             wrapped.complete("req-2")
     assert stub.calls == 1
+
+
+def test_traced_client_stops_before_model_call_when_already_cancelled(tmp_path):
+    token = CancellationToken()
+    token.cancel("cancelled before llm")
+    calls = 0
+
+    class _Client:
+        def complete(self, request):
+            nonlocal calls
+            calls += 1
+            return ModelResponse(text="ok", input_tokens=1, output_tokens=1)
+
+    trace = TraceRecorder(tmp_path)
+    traced = TracedModelClient(_Client(), trace, phase="generate")
+    req = ModelRequest(prompt="make a plate",
+                       model="test-model", max_output_tokens=32)
+
+    with cancellation_scope(token):
+        with pytest.raises(JobCancelledError, match="cancelled before llm"):
+            traced.complete(req)
+
+    assert calls == 0
+    assert not (tmp_path / "trace.jsonl").exists()
+
+
+def test_traced_client_records_inflight_response_then_raises_on_cancel(tmp_path):
+    token = CancellationToken()
+    calls = 0
+
+    class _Client:
+        def complete(self, request):
+            nonlocal calls
+            calls += 1
+            token.cancel("cancelled during llm")
+            return ModelResponse(text="done", input_tokens=10, output_tokens=5)
+
+    trace = TraceRecorder(tmp_path)
+    traced = TracedModelClient(_Client(), trace, phase="edit")
+    req = ModelRequest(prompt="change width",
+                       model="test-model", max_output_tokens=32)
+
+    with cancellation_scope(token):
+        with pytest.raises(JobCancelledError, match="cancelled during llm"):
+            traced.complete(req)
+
+    assert calls == 1
+    events = read_trace(tmp_path / "trace.jsonl")["events"]
+    assert [ev["kind"] for ev in events] == ["llm_request", "llm_response"]
+    assert events[1]["status"] == "ok"

@@ -12,6 +12,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from aturb.agent.cancel import check_cancelled
+
 PROMPT_LIMIT = 24_000  # starting default
 _SECRET_KEY = re.compile(
     r"api[_-]?key|authorization|password|secret|credential|(?:access|refresh)[_-]?token", re.I)
@@ -175,6 +177,7 @@ class TracedModelClient:
         return text
 
     def complete(self, request):
+        check_cancelled()
         attempt = self._attempt = self._attempt + 1
         prompt = self._clean(request.prompt)
         images = [{"media_type": image.media_type, "bytes": len(image.data),
@@ -213,6 +216,7 @@ class TracedModelClient:
                 "reasoning_chars": int(getattr(response, "reasoning_chars", 0) or 0),
                 "stop_reason": str(getattr(response, "stop_reason", "") or ""),
             })
+        check_cancelled()
         return response
 
 
