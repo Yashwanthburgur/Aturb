@@ -150,6 +150,33 @@ class AturbClient:
         """Generate a new part from a requirement."""
         return self._post_json("/api/generate", {"requirement": requirement})
 
+    def list_jobs(self) -> dict:
+        """Return the active job and the recent jobs of the server."""
+        return self._get_json("/api/jobs")
+
+    def start_job(self, kind: str, payload: dict | None = None) -> dict:
+        """Start one background job of the given kind and return its snapshot."""
+        if not isinstance(kind, str) or not kind.strip():
+            raise ValueError("the job kind is empty")
+        body = dict(payload or {})
+        body["kind"] = kind.strip()
+        return self._post_json("/api/jobs/start", body)
+
+    def get_job(self, job_id: str, *, after: int = 0,
+                include_prompts: bool = True) -> dict:
+        """Return one job snapshot, optionally after a trace sequence number."""
+        job_id = _validate_job_id(job_id)
+        after = max(0, int(after))
+        include = "1" if include_prompts else "0"
+        return self._get_json(
+            f"/api/jobs/{job_id}?after={after}&include_prompts={include}")
+
+    def cancel_job(self, job_id: str,
+                   reason: str = "cancelled by user") -> dict:
+        """Request the cooperative cancellation of one queued or running job."""
+        job_id = _validate_job_id(job_id)
+        return self._post_json(f"/api/jobs/{job_id}/cancel", {"reason": reason})
+
     def construct_part(self, prompt: str | None = None, *, max_steps: int | None = None,
                        plan_only: bool = False, use_confirmed_spec: bool = False) -> dict:
         """Construct from a prompt or from the confirmed workspace spec."""
@@ -189,6 +216,16 @@ class AturbClient:
             raise AturbApiError(status, "flat-pattern DXF is not available")
         disposition = headers.get("Content-Disposition", "")
         return body, _filename_from_disposition(disposition)
+
+
+def _validate_job_id(job_id: str) -> str:
+    """Return the job id when it is a safe single token, or raise ValueError."""
+    if not isinstance(job_id, str) or not job_id.strip():
+        raise ValueError("the job id is empty")
+    for token in ("/", "\\", "?", "#", ".."):
+        if token in job_id:
+            raise ValueError(f"the job id is not a safe token: {job_id!r}")
+    return job_id
 
 
 def _drawing_media_type(path: Path) -> str:
