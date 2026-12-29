@@ -234,4 +234,52 @@ CARDS_QSS = """#AturbDockPanel QLabel#AturbWelcomeTitle {
     border-radius: 4px;
     padding: 3px 5px;
 }
+#AturbDockPanel QComboBox {
+    background-color: #0f1318; color: #e6edf3; border: 1px solid #2b3340;
+    border-radius: 4px; padding: 4px 8px; min-height: 22px;
+}
+#AturbDockPanel QComboBox:hover, #AturbDockPanel QComboBox:focus {
+    border-color: #3b82f6;
+}
+#AturbDockPanel QComboBox:disabled {
+    background-color: #161a20; color: #64748b;
+}
+#AturbDockPanel QComboBox::drop-down {
+    background-color: #1c222b; border-left: 1px solid #2b3340; width: 20px;
+}
+#AturbDockPanel QComboBox QAbstractItemView {
+    background-color: #161d26; color: #e6edf3; border: 1px solid #2b3340;
+    selection-background-color: #2563eb; selection-color: #ffffff; outline: 0;
+}
+#AturbDockPanel #AturbConnectionStatus {
+    color: #9aa7b4; font-size: 11px;
+}
+#AturbDockPanel #AturbFlatPatternBar {
+    background-color: #181e26; border-top: 1px solid #2b3340;
+}
+#AturbDockPanel #AturbFlatPatternLabel {
+    color: #cbd5e1; font-size: 11px;
+}
+#AturbDockPanel #AturbExportDxfBtn {
+    background-color: #232a33; color: #e6edf3; border: 1px solid #2b3340;
+    border-radius: 4px; padding: 4px 10px;
+}
+#AturbDockPanel #AturbCancelBtn {
+    background-color: #7f1d1d; color: #ffffff; border: 1px solid #b91c1c;
+    border-radius: 6px; padding: 6px 12px; font-weight: 600;
+}
+#AturbDockPanel #AturbCancelBtn:hover {
+    background-color: #991b1b;
+}
+#AturbDockPanel #AturbCancelBtn:disabled {
+    background-color: #1e293b; color: #64748b; border-color: #2b3340;
+}
+#AturbDockPanel #AturbSelectionChip {
+    background-color: #132634; color: #7cc4ff; border: 1px solid #1e3a4c;
+    border-radius: 10px; padding: 2px 8px; font-size: 10px;
+}
+#AturbDockPanel #AturbIntentBadge {
+    background-color: #232a33; color: #cbd5e1; border: 1px solid #334155;
+    border-radius: 8px; padding: 1px 8px; font-size: 10px;
+}
 """
