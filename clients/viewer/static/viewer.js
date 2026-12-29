@@ -472,8 +472,110 @@
       })
       .then(function (manifest) {
         renderFlatPattern(manifest);
+        if (manifest && manifest.empty === true) {
+          setEmptyState(
+            "Empty workspace — describe a part in the Work tab " +
+              "or attach a drawing to begin.",
+          );
+        }
+        renderReportActions(manifest);
+        renderCompareRender(manifest);
       })
       .catch(function () {});
+  }
+  /* The receipt report row: hidden while the workspace is empty, otherwise
+   * pointed at the known active revision or the active one. */
+  function renderReportActions(manifest) {
+    var actions = byId("report-actions");
+    if (!actions) {
+      return;
+    }
+    if (manifest && manifest.empty === true) {
+      actions.hidden = true;
+      return;
+    }
+    actions.hidden = false;
+    var revision =
+      manifest && typeof manifest.active_revision === "string"
+        ? manifest.active_revision
+        : "";
+    var app = global.AturbApp;
+    if (!revision && app && app.state) {
+      revision = String(app.state.active_revision || "");
+    }
+    if (!revision) {
+      return;
+    }
+    var view = byId("report-view-link");
+    var download = byId("report-download-link");
+    if (view) {
+      view.setAttribute(
+        "href",
+        "/api/report/" + encodeURIComponent(revision) + ".html",
+      );
+    }
+    if (download) {
+      download.setAttribute(
+        "href",
+        "/api/report/" + encodeURIComponent(revision) + ".html?download=1",
+      );
+    }
+  }
+  /* The side-by-side active render: prefers the sheet view, falls back to the
+   * first declared render, and cache-busts so a fresh render shows at once. */
+  function renderCompareRender(manifest) {
+    var select = byId("compare-render-view");
+    var img = byId("compare-render-img");
+    var empty = byId("compare-render-empty");
+    if (!select || !img || !empty) {
+      return;
+    }
+    var views = Array.isArray(manifest && manifest.renders)
+      ? manifest.renders
+      : [];
+    while (select.firstChild) {
+      select.removeChild(select.firstChild);
+    }
+    if (!views.length) {
+      select.hidden = true;
+      img.hidden = true;
+      img.removeAttribute("src");
+      empty.hidden = false;
+      return;
+    }
+    var preferred = views.indexOf("sheet") >= 0 ? "sheet" : String(views[0]);
+    views.forEach(function (view) {
+      var option = document.createElement("option");
+      option.value = String(view);
+      option.textContent = String(view);
+      select.appendChild(option);
+    });
+    select.value = preferred;
+    select.hidden = views.length < 2;
+    img.hidden = false;
+    empty.hidden = true;
+    img.setAttribute(
+      "src",
+      "/api/renders/" + encodeURIComponent(preferred) + "?t=" + Date.now(),
+    );
+  }
+  /* ADR-0024 Grounded-UI Honesty Rule: the badge of a step is computed from
+   * its measured data only; a free-text verify focus is never a verdict. */
+  function stepBadge(step) {
+    var jobs = global.AturbJobs;
+    var label =
+      jobs && typeof jobs.stepVerificationLabel === "function"
+        ? jobs.stepVerificationLabel(step)
+        : "Intent — not measured";
+    var span = document.createElement("span");
+    span.className =
+      label === "Intent — not measured"
+        ? "step-intent-badge"
+        : label === "Measured — passed"
+          ? "step-measured-ok"
+          : "step-measured-fail";
+    span.textContent = label;
+    return span;
   }
   function renderConstructSteps(body) {
     var steps = byId("construct-steps");
@@ -483,16 +585,31 @@
     while (steps.firstChild) {
       steps.removeChild(steps.firstChild);
     }
+    var jobs = global.AturbJobs;
     var list = Array.isArray(body.steps) ? body.steps : [];
     list.forEach(function (step) {
       var div = document.createElement("div");
       div.className = "construct-step";
-      div.textContent =
+      var title = document.createElement("span");
+      title.className = "construct-step-title";
+      title.textContent =
         (step.step_id || "") +
         " - " +
         (step.title || "") +
-        ": " +
-        (step.status || "");
+        (step.status ? ": " + step.status : "");
+      div.appendChild(title);
+      div.appendChild(stepBadge(step));
+      var focus = String(step.verify_focus || "").trim();
+      var measured =
+        jobs && typeof jobs.isStepMeasured === "function"
+          ? jobs.isStepMeasured(step)
+          : false;
+      if (focus && !measured) {
+        var note = document.createElement("div");
+        note.className = "construct-step-focus";
+        note.textContent = "Focus: " + focus;
+        div.appendChild(note);
+      }
       steps.appendChild(div);
     });
     if (body.failed_step) {
@@ -535,73 +652,149 @@
     if (global.AturbTrace) {
       global.AturbTrace.start();
     }
-    fetch("/api/construct", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify({ prompt: text }),
-    })
-      .then(function (response) {
-        return response.text().then(function (raw) {
-          var body = {};
-          try {
-            body = raw ? JSON.parse(raw) : {};
-          } catch (e) {
-            body = {};
-          }
-          return { ok: response.ok, status: response.status, body: body };
-        });
+    var finish = function () {
+      button.disabled = false;
+      button.textContent = "Construct";
+      if (global.AturbTrace) {
+        global.AturbTrace.stop();
+      }
+    };
+    var jobs = global.AturbJobs;
+    if (!jobs || typeof jobs.start !== "function") {
+      /* jobs.js did not load: fall back to the synchronous endpoint. */
+      fetch("/api/construct", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        body: JSON.stringify({ prompt: text }),
       })
-      .then(function (result) {
-        button.disabled = false;
-        button.textContent = "Construct";
-        var body = result.body || {};
-        if (result.ok && body.status === "ok") {
-          if (status) {
-            status.textContent =
-              "Constructed " +
-              (body.steps_completed || 0) +
-              "/" +
-              (body.total_steps || 0) +
-              " steps - revision " +
-              (body.active_revision || "");
-            status.className = "note";
-            status.hidden = false;
+        .then(function (response) {
+          return response.text().then(function (raw) {
+            var body = {};
+            try {
+              body = raw ? JSON.parse(raw) : {};
+            } catch (e) {
+              body = {};
+            }
+            return { ok: response.ok, status: response.status, body: body };
+          });
+        })
+        .then(function (result) {
+          finish();
+          var body = result.body || {};
+          if (result.ok && body.status === "ok") {
+            if (status) {
+              status.textContent =
+                "Constructed " +
+                (body.steps_completed || 0) +
+                "/" +
+                (body.total_steps || 0) +
+                " steps - revision " +
+                (body.active_revision || "");
+              status.className = "note";
+              status.hidden = false;
+            }
+            renderConstructSteps(body);
+            var app = global.AturbApp;
+            if (app && typeof app.reload === "function") {
+              app.reload();
+            }
+            fetchManifest();
+          } else {
+            if (status) {
+              status.textContent =
+                body.error || "the request answered " + result.status;
+              status.className = "error-text";
+              status.hidden = false;
+            }
+            renderConstructSteps(body);
           }
-          renderConstructSteps(body);
-          var app = global.AturbApp;
-          if (app && typeof app.reload === "function") {
-            app.reload();
-          }
-          fetchManifest();
-        } else {
-          var msg = body.error || "the request answered " + result.status;
+        })
+        .catch(function (error) {
+          finish();
           if (status) {
-            status.textContent = msg;
+            status.textContent = String(
+              error && error.message ? error.message : error,
+            );
             status.className = "error-text";
             status.hidden = false;
           }
-          renderConstructSteps(body);
-        }
-      })
-      .catch(function (error) {
-        button.disabled = false;
-        button.textContent = "Construct";
-        if (status) {
-          status.textContent = String(
-            error && error.message ? error.message : error,
-          );
-          status.className = "error-text";
-          status.hidden = false;
-        }
-      })
-      .finally(function () {
-        if (global.AturbTrace) {
-          global.AturbTrace.stop();
-        }
-      });
+        });
+      return;
+    }
+    jobs.start(
+      "construct",
+      { requirement: text },
+      {
+        onStarted: function () {},
+        onProgress: function () {},
+        onDone: function (snapshot) {
+          var snap = snapshot || {};
+          var body = snap.result || {};
+          if (snap.status === "cancelled") {
+            if (status) {
+              status.textContent =
+                "Cancelled — " + (snap.error || "cancelled by user");
+              status.className = "note";
+              status.hidden = false;
+            }
+            renderConstructSteps(body);
+            finish();
+            return;
+          }
+          if (snap.status === "failed") {
+            if (status) {
+              status.textContent = snap.error || "the job failed";
+              status.className = "error-text";
+              status.hidden = false;
+            }
+            renderConstructSteps(body);
+            finish();
+            return;
+          }
+          if (body.status === "ok") {
+            if (status) {
+              status.textContent =
+                "Constructed " +
+                (body.steps_completed || 0) +
+                "/" +
+                (body.total_steps || 0) +
+                " steps - revision " +
+                (body.active_revision || "");
+              status.className = "note";
+              status.hidden = false;
+            }
+            renderConstructSteps(body);
+            var app = global.AturbApp;
+            if (app && typeof app.reload === "function") {
+              app.reload();
+            }
+            fetchManifest();
+          } else {
+            var msg = body.error || "the construct answered without a result";
+            if (status) {
+              status.textContent = msg;
+              status.className = "error-text";
+              status.hidden = false;
+            }
+            renderConstructSteps(body);
+          }
+          finish();
+        },
+        onError: function (message) {
+          if (status) {
+            status.textContent = String(
+              message || "the job could not be started",
+            );
+            status.className = "error-text";
+            status.hidden = false;
+          }
+          finish();
+        },
+      },
+    );
   }
   function wireConstruct() {
     var button = byId("construct-submit");

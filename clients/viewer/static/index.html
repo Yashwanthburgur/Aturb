@@ -75,6 +75,18 @@
           </button>
         </nav>
         <div class="tab-pane" data-tab-pane="work">
+          <section class="panel-section job-bar" id="job-bar" hidden>
+            <div class="job-bar-row">
+              <span class="job-stage" id="job-stage">Running...</span>
+              <button
+                type="button"
+                class="tool-button job-cancel"
+                id="job-cancel"
+              >
+                Cancel
+              </button>
+            </div>
+          </section>
           <section id="prompt-panel" class="panel-section" hidden></section>
           <section class="panel-section" id="flat-pattern-panel" hidden>
             <h2>Flat pattern</h2>
@@ -175,6 +187,42 @@
               </div>
             </details>
           </section>
+          <section class="panel-section" id="drawing-compare-panel">
+            <div class="compare-header">
+              <h2>Drawing vs. Active Render</h2>
+              <select
+                id="compare-render-view"
+                aria-label="Render view"
+                hidden
+              ></select>
+            </div>
+            <div class="compare-grid">
+              <figure class="compare-card">
+                <figcaption>Uploaded drawing</figcaption>
+                <img
+                  id="compare-drawing-img"
+                  class="compare-img"
+                  alt="Uploaded engineering drawing preview"
+                  hidden
+                />
+                <p class="note" id="compare-drawing-empty">
+                  Attach a PNG or JPEG drawing above to preview side by side.
+                </p>
+              </figure>
+              <figure class="compare-card">
+                <figcaption>Active render</figcaption>
+                <img
+                  id="compare-render-img"
+                  class="compare-img"
+                  alt="Active part rendered view"
+                  hidden
+                />
+                <p class="note" id="compare-render-empty">
+                  No rendered view available yet.
+                </p>
+              </figure>
+            </div>
+          </section>
         </div>
         <div class="tab-pane" data-tab-pane="inspect" hidden>
           <section id="history-panel" class="panel-section" hidden>
@@ -209,6 +257,23 @@
           <section class="panel-section" id="artifacts-panel">
             <h2>Artifacts</h2>
             <ul class="artifact-list" id="artifact-list"></ul>
+            <div class="report-actions" id="report-actions" hidden>
+              <a
+                class="artifact-link"
+                id="report-view-link"
+                href="/api/report/active.html"
+                target="_blank"
+                rel="noopener"
+                >Open HTML Receipt</a
+              >
+              <a
+                class="artifact-link"
+                id="report-download-link"
+                href="/api/report/active.html?download=1"
+                download
+                >Download Receipt</a
+              >
+            </div>
           </section>
           <section class="panel-section" id="telemetry-panel">
             <details class="sub-drawer">
@@ -239,6 +304,7 @@
     <script src="/assembly.js"></script>
     <script src="/inspector.js"></script>
     <script src="/approval.js"></script>
+    <script src="/jobs.js"></script>
     <script src="/prompt.js"></script>
     <script src="/spec.js"></script>
     <script src="/history.js"></script>

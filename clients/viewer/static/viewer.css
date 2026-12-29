@@ -654,7 +654,8 @@ body {
 .tab-dot-ok {
   background: var(--ok);
 }
-#inspector:has(#pending-review:not([hidden])) .inspector-tab[data-tab="inspect"]::after {
+#inspector:has(#pending-review:not([hidden]))
+  .inspector-tab[data-tab="inspect"]::after {
   content: "";
   display: inline-block;
   width: 7px;
@@ -690,4 +691,132 @@ body {
 }
 #telemetry-panel .panel-section {
   padding: 10px 0;
+}
+/* Phase 27 companion: live job bar, side-by-side compare, receipt links and
+ * the grounded step badges. */
+.job-bar {
+  padding: 9px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #e4eefb;
+}
+.job-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.job-stage {
+  flex: 1 1 auto;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.job-cancel {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--error);
+}
+.job-cancel:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.compare-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.compare-header h2 {
+  margin: 0;
+}
+#compare-render-view {
+  max-width: 45%;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 11px;
+}
+.compare-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.compare-card {
+  min-width: 0;
+  margin: 0;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #f8fafc;
+}
+.compare-card figcaption {
+  margin-bottom: 5px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.compare-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  background: #ffffff;
+}
+@media (max-width: 520px) {
+  .compare-grid {
+    grid-template-columns: 1fr;
+  }
+}
+.report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+.report-actions .artifact-link {
+  color: var(--accent);
+}
+.history-report {
+  margin-left: 8px;
+  color: var(--accent);
+  font-size: 11px;
+}
+.step-intent-badge,
+.step-measured-ok,
+.step-measured-fail {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  white-space: nowrap;
+}
+.step-intent-badge {
+  background: #eceff3;
+  color: var(--muted);
+}
+.step-measured-ok {
+  background: #e2f2e9;
+  color: var(--ok);
+}
+.step-measured-fail {
+  background: #f8e6e6;
+  color: var(--error);
+}
+.construct-step-focus {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
 }

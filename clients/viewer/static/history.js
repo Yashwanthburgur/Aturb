@@ -84,6 +84,19 @@
     });
     return button;
   }
+  /* The offline HTML receipt of one verified revision. */
+  function reportLink(id) {
+    var link = document.createElement("a");
+    link.className = "history-report";
+    link.setAttribute(
+      "href",
+      "/api/report/" + encodeURIComponent(id) + ".html",
+    );
+    link.setAttribute("target", "_blank");
+    link.setAttribute("rel", "noopener");
+    link.textContent = "Report";
+    return link;
+  }
   function entry(revision, active) {
     var id = String(revision.id || "");
     var status = String(revision.status || "");
@@ -92,14 +105,20 @@
     var head = add("div", "history-head", "");
     head.appendChild(add("span", "history-id", id));
     var mark = id === active ? "active" : status || "unknown";
-    var markClass = ok ? "badge badge-ok"
-      : status === "pending" ? "badge badge-pending" : "badge badge-error";
+    var markClass = ok
+      ? "badge badge-ok"
+      : status === "pending"
+        ? "badge badge-pending"
+        : "badge badge-error";
     head.appendChild(badge(mark, markClass));
     head.appendChild(add("span", "badge", String(revision.kind || "")));
     item.appendChild(head);
     item.appendChild(add("p", "history-instruction", summarize(revision)));
-    if (ok && id !== active) {
-      item.appendChild(rollbackButton(id));
+    if (ok) {
+      if (id !== active) {
+        item.appendChild(rollbackButton(id));
+      }
+      item.appendChild(reportLink(id));
     }
     return item;
   }
@@ -142,12 +161,18 @@
   }
   function applyPending(revisionId, reportText) {
     var approval = global.AturbApproval;
-    if (!approval) { return; }
-    if (revisionId) {
-      if (typeof approval.show === "function") { approval.show(revisionId, reportText); }
+    if (!approval) {
       return;
     }
-    if (typeof approval.clear === "function") { approval.clear(); }
+    if (revisionId) {
+      if (typeof approval.show === "function") {
+        approval.show(revisionId, reportText);
+      }
+      return;
+    }
+    if (typeof approval.clear === "function") {
+      approval.clear();
+    }
   }
   function setButtonsDisabled(value) {
     if (!list) {

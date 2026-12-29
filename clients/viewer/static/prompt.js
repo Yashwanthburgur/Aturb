@@ -351,29 +351,6 @@
     app.reload();
   }
 
-  function readBody(response) {
-    return response.text().then(function (raw) {
-      var body = {};
-      try {
-        body = raw ? JSON.parse(raw) : {};
-      } catch (error) {
-        body = {};
-      }
-      return { ok: response.ok, status: response.status, body: body };
-    });
-  }
-
-  function post(path, payload) {
-    return fetch(path, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Accept: "application/json",
-      },
-      body: JSON.stringify(payload),
-    }).then(readBody);
-  }
-
   function submit() {
     if (busy || !input) {
       return;
@@ -390,41 +367,74 @@
     submitGenerate(text);
   }
 
+  /* Both actions run as background jobs: the shared job bar shows the live
+   * stage and the cancel button, and the snapshot carries the outcome. */
+  function runJob(kind, payload, onDone) {
+    var jobs = global.AturbJobs;
+    var stopTrace = function () {
+      if (global.AturbTrace) {
+        global.AturbTrace.stop();
+      }
+    };
+    if (!jobs || typeof jobs.start !== "function") {
+      setBusy(false);
+      setStatus("the job runner is unavailable", true);
+      stopTrace();
+      return;
+    }
+    jobs.start(kind, payload, {
+      onStarted: function () {},
+      onProgress: function () {},
+      onDone: function (snapshot) {
+        setBusy(false);
+        var snap = snapshot || {};
+        if (snap.status === "cancelled") {
+          setStatus(
+            "Cancelled — " + (snap.error || "cancelled by user"),
+            false,
+          );
+          stopTrace();
+          return;
+        }
+        if (snap.status === "failed") {
+          setStatus(snap.error || "the job failed", true);
+          stopTrace();
+          return;
+        }
+        onDone(snap.result || {});
+        stopTrace();
+      },
+      onError: function (message) {
+        setBusy(false);
+        setStatus(String(message || "the job could not be started"), true);
+        stopTrace();
+      },
+    });
+  }
+
   function submitGenerate(requirement) {
     setBusy(true);
     setStatus("Generating...", false);
     if (global.AturbTrace) {
       global.AturbTrace.start();
     }
-    post("/api/generate", { requirement: requirement })
-      .then(function (result) {
-        setBusy(false);
-        var body = result.body || {};
-        if (body.workspace) {
-          setStatus(
-            "Workspace " +
-              body.workspace +
-              ": " +
-              (body.status || "unknown") +
-              " (" +
-              (body.stop_reason || "no reason") +
-              ")",
-            body.status !== "ok",
-          );
-          refresh();
-          return;
-        }
-        setStatus(body.error || "the request answered " + result.status, true);
-      })
-      .catch(function (error) {
-        setBusy(false);
-        setStatus(String(error && error.message ? error.message : error), true);
-      })
-      .finally(function () {
-        if (global.AturbTrace) {
-          global.AturbTrace.stop();
-        }
-      });
+    runJob("generate", { requirement: requirement }, function (body) {
+      if (body.workspace) {
+        setStatus(
+          "Workspace " +
+            body.workspace +
+            ": " +
+            (body.status || "unknown") +
+            " (" +
+            (body.stop_reason || "no reason") +
+            ")",
+          body.status !== "ok",
+        );
+        refresh();
+        return;
+      }
+      setStatus(body.error || "the request answered without a workspace", true);
+    });
   }
 
   function submitEdit(instruction) {
@@ -433,61 +443,46 @@
     if (global.AturbTrace) {
       global.AturbTrace.start();
     }
-    post("/api/edit", { instruction: instruction })
-      .then(function (result) {
-        setBusy(false);
-        var body = result.body || {};
-        if (!result.ok || !body.revision_id) {
-          setStatus(
-            body.error || "the request answered " + result.status,
-            true,
-          );
-          return;
+    runJob("edit", { instruction: instruction }, function (body) {
+      if (!body.revision_id) {
+        setStatus(body.error || "the edit answered without a revision", true);
+        return;
+      }
+      if (body.status === "pending") {
+        setStatus(
+          "Revision " + body.revision_id + " waits for approval.",
+          false,
+        );
+        var approval = global.AturbApproval;
+        if (approval) {
+          approval.show(body.revision_id, body.report_text);
         }
-        if (body.status === "pending") {
-          setStatus(
-            "Revision " + body.revision_id + " waits for approval.",
-            false,
-          );
-          var approval = global.AturbApproval;
-          if (approval) {
-            approval.show(body.revision_id, body.report_text);
-          }
-          var history = global.AturbHistory;
-          if (history) {
-            history.reload();
-          }
-          return;
+        var history = global.AturbHistory;
+        if (history) {
+          history.reload();
         }
-        if (body.promoted) {
-          setStatus(
-            "Revision " +
-              body.active_revision +
-              " active (" +
-              (body.stop_reason || "no reason") +
-              ")",
-            false,
-          );
-        } else {
-          setStatus(
-            "Edit failed (" +
-              body.revision_id +
-              ") — active part kept at " +
-              (body.active_revision || "the last verified revision"),
-            true,
-          );
-        }
-        refresh();
-      })
-      .catch(function (error) {
-        setBusy(false);
-        setStatus(String(error && error.message ? error.message : error), true);
-      })
-      .finally(function () {
-        if (global.AturbTrace) {
-          global.AturbTrace.stop();
-        }
-      });
+        return;
+      }
+      if (body.promoted) {
+        setStatus(
+          "Revision " +
+            body.active_revision +
+            " active (" +
+            (body.stop_reason || "no reason") +
+            ")",
+          false,
+        );
+      } else {
+        setStatus(
+          "Edit failed (" +
+            body.revision_id +
+            ") — active part kept at " +
+            (body.active_revision || "the last verified revision"),
+          true,
+        );
+      }
+      refresh();
+    });
   }
 
   function setPending(value) {
