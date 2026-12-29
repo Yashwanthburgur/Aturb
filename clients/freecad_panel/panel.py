@@ -16,6 +16,8 @@ from clients.freecad_panel.doc_sync import (
     format_history_row,
     friendly_error,
 )
+from clients.freecad_panel.job_runner import cancel_panel_job
+from clients.freecad_panel.job_view_models import format_workspace_subtitle
 from clients.freecad_panel.theme import PANEL_QSS, badge_spec
 from clients.freecad_panel.trace_card import TracePollController
 from clients.freecad_panel.ui_builder import build_panel_ui, export_dxf
@@ -30,6 +32,8 @@ ELAPSED_TICK_MS = 1000  # starting default
 class AturbPanel(QtWidgets.QDockWidget):
     """The ATURB dock panel."""
 
+    _job_stage_changed = QtCore.Signal(str)
+
     def __init__(self, parent=None):
         super().__init__("ATURB", parent)
         self.setObjectName(DOCK_OBJECT_NAME)
@@ -37,6 +41,7 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._client = None
         self._doc_sync = DocumentSync()
         self._active_worker = None
+        self._active_job_id = None
         self._pending_id = None
         self._pending_instruction = ""
         self._working_card = None
@@ -50,6 +55,7 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._elapsed_timer.setInterval(ELAPSED_TICK_MS)
         self._elapsed_timer.timeout.connect(self._on_elapsed_tick)
         build_panel_ui(self, DEFAULT_PORT)
+        self._job_stage_changed.connect(self._on_job_stage_changed)
         self._trace_poll = TracePollController(self, self._trace_card)
         self.setStyleSheet(PANEL_QSS)
 
@@ -64,10 +70,11 @@ class AturbPanel(QtWidgets.QDockWidget):
     def _refresh_header(self):
         if self._client is None:
             text = "Not connected"
-        elif self._part_id:
-            text = f"Connected · {self._part_id} · {self._active_revision or 'no revision'}"
         else:
-            text = "Connected · empty workspace"
+            subtitle = format_workspace_subtitle(
+                self._part_id, self._active_revision,
+                has_part=self._has_part, empty=not self._has_part)
+            text = f"Connected · {subtitle}"
         self._subtitle.setText(text)
         self._connection_status.setText(text)
 
@@ -116,6 +123,7 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._trace_poll.start()
 
     def _stop_working(self):
+        self._set_active_job(None)
         self._trace_poll.stop()
         self._elapsed_timer.stop()
         self._remove_card(self._working_card)
@@ -231,6 +239,18 @@ class AturbPanel(QtWidgets.QDockWidget):
         self._run_async(lambda: self._client.fetch_spec(),
                         lambda payload: self._spec_card.set_spec(payload))
 
+    def _set_active_job(self, job_id):
+        self._active_job_id = job_id
+        self._cancel_btn.setVisible(bool(job_id))
+        self._cancel_btn.setEnabled(bool(job_id))
+
+    def _on_job_stage_changed(self, stage):
+        if self._working_card is not None:
+            self._working_card.set_stage(stage)
+
+    def _on_cancel(self):
+        return panel_actions.on_cancel(self)
+
     def _on_send(self):
         return panel_actions.on_send(self)
 
@@ -259,4 +279,9 @@ class AturbPanel(QtWidgets.QDockWidget):
     def closeEvent(self, event):
         self._trace_poll.close()
         self._elapsed_timer.stop()
+        if self._active_job_id:
+            try:
+                cancel_panel_job(self._client, self._active_job_id)
+            except Exception:
+                pass
         super().closeEvent(event)

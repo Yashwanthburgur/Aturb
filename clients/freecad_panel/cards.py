@@ -140,6 +140,7 @@ class WorkingCard(QtWidgets.QFrame):
         self.setAttribute(QtCore.Qt.WA_StyledBackground, True)
         self._label = label
         self._elapsed = 0
+        self._stage = ""
         layout = _card_layout(self)
         layout.addWidget(_make_label("ATURB · Working", "AturbCardLabel",
                                      wrap=False, selectable=False))
@@ -147,10 +148,16 @@ class WorkingCard(QtWidgets.QFrame):
         layout.addWidget(self._body)
 
     def _text(self) -> str:
+        if self._stage:
+            return f"{self._label} — {self._stage} ({self._elapsed}s)"
         return f"{self._label} ({self._elapsed}s)"
 
     def set_elapsed(self, seconds: int) -> None:
         self._elapsed = max(0, int(seconds))
+        self._body.setText(self._text())
+
+    def set_stage(self, stage: str) -> None:
+        self._stage = (stage or "").strip()
         self._body.setText(self._text())
 
 

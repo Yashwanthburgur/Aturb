@@ -180,6 +180,10 @@ def build_panel_ui(panel, default_port: int) -> None:
     panel._review_bar = bar
     layout.addWidget(bar)
 
+    panel._selection_chip = make_label("", "AturbSelectionChip")
+    panel._selection_chip.setVisible(False)
+    layout.addWidget(panel._selection_chip)
+
     bar = make_frame("AturbComposerBar")
     row = QtWidgets.QHBoxLayout(bar)
     row.setContentsMargins(10, 8, 10, 8)
@@ -196,6 +200,10 @@ def build_panel_ui(panel, default_port: int) -> None:
     row.addWidget(panel._prompt, 1)
     panel._send_btn = make_button("Send", "AturbSendBtn", panel._on_send)
     row.addWidget(panel._send_btn)
+    panel._cancel_btn = make_button(
+        "Cancel", "AturbCancelBtn", panel._on_cancel)
+    panel._cancel_btn.setVisible(False)
+    row.addWidget(panel._cancel_btn)
     layout.addWidget(bar)
 
     panel.setWidget(root)

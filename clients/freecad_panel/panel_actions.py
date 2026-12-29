@@ -2,9 +2,22 @@
 that take the panel as their first argument.
 """
 
+from __future__ import annotations
+
+import threading
+from dataclasses import replace
+
 from PySide import QtCore, QtWidgets
 
-from clients.freecad_panel import cards, doc_sync, view_models
+from clients.freecad_panel import cards, view_models
+from clients.freecad_panel.api_client import AturbApiError
+from clients.freecad_panel.job_runner import (
+    cancel_panel_job,
+    format_drift_warnings,
+    format_grounded_construct_card,
+    prepare_prompt_with_selection,
+    run_panel_job,
+)
 
 
 def download_sheet(panel, client, revision_id, payload):
@@ -16,7 +29,8 @@ def download_sheet(panel, client, revision_id, payload):
     if not view_models.has_pending_sheet(payload):
         return None
     try:
-        dest = panel._doc_sync.next_render_cache_path("candidate_sheet", revision_id)
+        dest = panel._doc_sync.next_render_cache_path(
+            "candidate_sheet", revision_id)
         client.download_render("sheet", dest, pending=True)
     except Exception:
         return None
@@ -36,31 +50,38 @@ def on_send(panel):
         panel._add_card(cards.ErrorCard("Connect to the ATURB server first."))
         return
     mode = panel._mode_combo.currentText().lower()
+    selection_text, selection_count = prepare_prompt_with_selection(mode, text)
+    if selection_count > 0:
+        panel._selection_chip.setText(
+            f"Selection: {selection_count} measured feature(s)")
+        panel._selection_chip.setVisible(True)
+    else:
+        panel._selection_chip.setVisible(False)
     panel._add_card(cards.UserBubbleCard(text))
     panel._prompt.clear()
-    if mode == "construct":
-        panel._start_working("Constructing part via ATURB server...")
-        panel._set_busy(True)
-
-        def work():
-            result = panel._client.construct_part(text)
-            result["_history"] = panel._client.get_history()
-            return {"kind": "construct", "result": result}
-
-        def on_ok(payload):
-            panel._stop_working()
-            panel._handle_construct_result(payload["result"])
-        panel._run_async(work, on_ok)
-        return
-    label = ("Editing part via ATURB server..." if panel._has_part
+    label = ("Constructing part via ATURB server..." if mode == "construct"
+             else "Editing part via ATURB server..." if mode == "edit"
              else "Generating initial part...")
     panel._start_working(label)
     panel._set_busy(True)
+    payload = ({"instruction": selection_text} if mode == "edit"
+               else {"requirement": selection_text})
+
+    def on_started(job_id, started):
+        QtCore.QTimer.singleShot(0, lambda: panel._set_active_job(job_id))
+
+    def on_progress(model):
+        QtCore.QTimer.singleShot(
+            0, lambda: panel._job_stage_changed.emit(model.stage))
 
     def work():
-        manifest = panel._client.get_manifest()
-        if doc_sync.has_active_part(manifest):
-            result = panel._client.edit(text)
+        snapshot = run_panel_job(panel._client, mode, payload,
+                                 on_started=on_started,
+                                 on_progress=on_progress)
+        if snapshot.get("status") != "succeeded":
+            return snapshot
+        result = snapshot.get("result") or {}
+        if mode == "edit":
             if result.get("status") == "pending":
                 rev_id = result.get("revision_id", "")
                 cand = panel._doc_sync.next_cache_path("candidate", rev_id)
@@ -68,28 +89,43 @@ def on_send(panel):
                 result["_candidate_path"] = str(cand)
                 sheet = panel._download_sheet(panel._client, rev_id, result)
                 result["_sheet_path"] = str(sheet) if sheet else None
-            result["_history"] = panel._client.get_history()
-            return {"kind": "edit", "result": result}
-        result = panel._client.generate(text)
-        if result.get("status") == "ok":
-            active = panel._doc_sync.next_cache_path("active", "r0001")
-            panel._client.download("native_file", active)
-            result["_active_path"] = str(active)
+        elif mode == "generate":
+            if result.get("status") == "ok":
+                active = panel._doc_sync.next_cache_path("active", "r0001")
+                panel._client.download("native_file", active)
+                result["_active_path"] = str(active)
         result["_history"] = panel._client.get_history()
-        return {"kind": "generate", "result": result}
+        snapshot["result"] = result
+        return snapshot
 
-    def on_ok(payload):
+    def on_ok(snapshot):
         panel._stop_working()
-        result = payload["result"]
+        status = snapshot.get("status")
+        if status == "cancelled":
+            reason = snapshot.get("error") or "cancelled"
+            panel._add_card(cards.ReceiptCard(f"Cancelled — {reason}"))
+            panel._set_badge("ready")
+            panel._set_busy(False)
+            return
+        if status == "failed":
+            raise AturbApiError(snapshot.get("error_status") or 500,
+                                snapshot.get("error") or "job failed")
+        result = snapshot.get("result") or {}
         history = result.get("_history") or {}
-        if payload["kind"] == "edit":
+        if mode == "construct":
+            panel._handle_construct_result(result)
+        elif mode == "edit":
             panel._handle_edit_result(result, history, text)
+            panel._active_revision = str(history.get(
+                "active_revision") or panel._active_revision)
+            panel._refresh_header()
+            panel._set_busy(False)
         else:
             panel._handle_generate_result(result, history, text)
-        panel._active_revision = str(history.get(
-            "active_revision") or panel._active_revision)
-        panel._refresh_header()
-        panel._set_busy(False)
+            panel._active_revision = str(history.get(
+                "active_revision") or panel._active_revision)
+            panel._refresh_header()
+            panel._set_busy(False)
 
     panel._run_async(work, on_ok)
 
@@ -97,7 +133,7 @@ def on_send(panel):
 def handle_construct_result(panel, result):
     history = result.get("_history") or {}
     panel._add_card(cards.ConstructResultCard(
-        view_models.construct_result_card(result)))
+        format_grounded_construct_card(result)))
     if result.get("status") == "ok":
         panel._has_part = True
         panel._part_id = str(result.get("part_id") or panel._part_id)
@@ -125,9 +161,12 @@ def handle_edit_result(panel, result, history, text):
         if cand:
             panel._doc_sync.open_candidate(cand)
         panel._remove_card(panel._pending_card)
+        model = view_models.build_diff_card_model(result)
+        drift = format_drift_warnings(result.get("change_report"))
+        if drift:
+            model = replace(model, warnings=model.warnings + drift)
         panel._pending_card = cards.CadDiffCard(
-            view_models.build_diff_card_model(result),
-            render_path=result.get("_sheet_path"))
+            model, render_path=result.get("_sheet_path"))
         panel._add_card(panel._pending_card)
         panel._set_pending(result.get("revision_id"), text)
         panel._set_badge("pending")
@@ -136,7 +175,8 @@ def handle_edit_result(panel, result, history, text):
         panel._set_badge("question")
         panel._prompt.setFocus()
     elif status == "error":
-        detail = result.get("error") or result.get("stop_reason") or "unknown error"
+        detail = result.get("error") or result.get(
+            "stop_reason") or "unknown error"
         panel._add_card(cards.ErrorCard(
             f"{result.get('stop_reason', 'error')}: {detail}"))
         panel._set_badge("error")
@@ -159,11 +199,30 @@ def handle_generate_result(panel, result, history, text):
             view_models.format_receipt("Generated", "", text)))
         panel._set_badge("ready")
     else:
-        detail = result.get("error") or result.get("stop_reason") or "unknown error"
+        detail = result.get("error") or result.get(
+            "stop_reason") or "unknown error"
         panel._add_card(cards.ErrorCard(
             f"{result.get('stop_reason', 'error')}: {detail}"))
         panel._set_badge("error")
     panel._refresh_history(history)
+
+
+def on_cancel(panel):
+    if panel._client is None or not panel._active_job_id:
+        return
+    panel._cancel_btn.setEnabled(False)
+    if panel._working_card is not None:
+        panel._working_card.set_stage("Cancelling...")
+    job_id = panel._active_job_id
+
+    def work():
+        try:
+            cancel_panel_job(panel._client, job_id)
+        except Exception:
+            pass
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
 
 
 def decide(panel, approve):
