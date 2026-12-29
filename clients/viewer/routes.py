@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, cast
 
-from clients.viewer import assembly_edit_api, jobs_api, spec_api
+from clients.viewer import assembly_edit_api, jobs_api, report_api, spec_api
 from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
 from clients.viewer.construct_api import read_construct_request, run_construct
 from clients.viewer.edit_api import (
@@ -45,6 +45,7 @@ FILE_PREFIX = "/api/files/"
 PENDING_FILES_PREFIX = "/api/pending/files/"
 RENDER_PREFIX = "/api/renders/"
 PENDING_RENDER_PREFIX = "/api/pending/renders/"
+REPORT_PREFIX = report_api.REPORT_PREFIX
 FLAT_PATTERN_PATH = "/api/flat-pattern/dxf"
 GENERATE_PATH = "/api/generate"
 HISTORY_PATH = "/api/history"
@@ -168,6 +169,7 @@ GET_PREFIX_ROUTES: tuple[tuple[str, Callable[[ViewerHandler, str], None]], ...] 
     (RENDER_PREFIX, _get_render),
     (PENDING_RENDER_PREFIX, _get_pending_render),
     (JOBS_PREFIX, jobs_api.get_job),
+    (REPORT_PREFIX, report_api.get_report),
 )
 
 
