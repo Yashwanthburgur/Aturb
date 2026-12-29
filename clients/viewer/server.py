@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 from collections.abc import Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,6 +60,9 @@ MIME_TYPES = {
 }
 
 ENCODED_TRAVERSAL = ("%2e", "%2f", "%5c")
+
+_DISCONNECT_ERRORS = (
+    BrokenPipeError, ConnectionResetError, ConnectionAbortedError)
 
 
 def resolve_port(env: Mapping[str, str] | None = None) -> int:
@@ -123,6 +127,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 routes.dispatch_get(self, path)
         except ApiError as exc:
             self._send_json(exc.status, {"error": exc.message})
+        except _DISCONNECT_ERRORS:
+            self.close_connection = True
         except Exception:
             if not self._responded:
                 self._send_json(
@@ -146,6 +152,8 @@ class ViewerHandler(BaseHTTPRequestHandler):
                 self._drain_body()
             self.close_connection = True
             self._send_json(exc.status, {"error": exc.message})
+        except _DISCONNECT_ERRORS:
+            self.close_connection = True
         except Exception:
             if not self._responded:
                 self._send_json(
@@ -331,16 +339,20 @@ class ViewerHandler(BaseHTTPRequestHandler):
     def _send_bytes(self, status: int, body: bytes, content_type: str,
                     extra_headers: Mapping[str, str] | None = None) -> None:
         """Answer with a body of bytes."""
-        self.send_response(status)
-        self.send_header("Content-Type", content_type)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        for name, value in (extra_headers or {}).items():
-            self.send_header(name, value)
-        self.end_headers()
-        self._responded = True
-        self.wfile.write(body)
-        self.wfile.flush()
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("X-Content-Type-Options", "nosniff")
+            for name, value in (extra_headers or {}).items():
+                self.send_header(name, value)
+            self.end_headers()
+            self._responded = True
+            self.wfile.write(body)
+            self.wfile.flush()
+        except _DISCONNECT_ERRORS:
+            self.close_connection = True
+            self._responded = True
 
 
 class ViewerServer(ThreadingHTTPServer):
@@ -408,6 +420,12 @@ class ViewerServer(ThreadingHTTPServer):
         """Open another workspace without restarting the server."""
         with self._state_lock:
             self.workspace = workspace
+
+    def handle_error(self, request, client_address) -> None:
+        """Swallow a client disconnect; report every other failure."""
+        if isinstance(sys.exc_info()[1], _DISCONNECT_ERRORS):
+            return
+        super().handle_error(request, client_address)
 
 
 def create_server(

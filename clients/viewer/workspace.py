@@ -73,6 +73,7 @@ class LoadedWorkspace:
     artifacts: dict[str, Path | None]
     history_root: Path | None = None
     active_revision: str | None = None
+    empty: bool = False
 
     def __post_init__(self) -> None:
         """Default the history root to the root of the workspace."""
@@ -105,13 +106,18 @@ def resolve_workspace_path(root: Path, rel_path: str) -> Path:
     return target
 
 
-def load_workspace(workspace_dir: Path) -> LoadedWorkspace:
+def load_workspace(workspace_dir: Path, *,
+                   allow_empty: bool = False) -> LoadedWorkspace:
     """Read the manifest of a workspace and resolve its declared artifacts.
 
     A workspace that keeps a `history.toml` is read through the revision the
     history names: the manifest and the artifacts come from that revision and
     the root of the loaded workspace is the revision folder. A plain workspace
     is read exactly as it was before.
+
+    With ``allow_empty`` an existing folder that holds no manifest, no
+    assembly manifest and no history loads as an empty workspace instead of
+    being refused, so the viewer can boot before the first part is built.
 
     Raises ``WorkspaceError`` when the directory, the manifest, the history or
     a declared path is missing, malformed or outside the workspace.
@@ -126,6 +132,11 @@ def load_workspace(workspace_dir: Path) -> LoadedWorkspace:
     except OSError as exc:
         raise WorkspaceError(
             f"the workspace {directory} cannot be resolved") from exc
+    if allow_empty and not _has_workspace_files(root):
+        return LoadedWorkspace(
+            root=root, manifest={"status": "empty", "empty": True},
+            artifacts={kind: None for kind in DECLARED_ARTIFACT_KINDS},
+            history_root=root, active_revision=None, empty=True)
     manifest_root, active = _active_revision(root)
     manifest = _read_manifest(manifest_root)
     artifacts = {
@@ -153,6 +164,13 @@ def _active_revision(root: Path) -> tuple[Path, str | None]:
         raise WorkspaceError(
             f"the history of the workspace is not usable: {exc}") from exc
     return revision_dir, history.active_revision
+
+
+def _has_workspace_files(root: Path) -> bool:
+    """True when the folder holds a manifest, an assembly manifest or a history."""
+    return ((root / MANIFEST_FILE_NAME).is_file()
+            or (root / HISTORY_FILE_NAME).is_file()
+            or is_assembly_workspace(root))
 
 
 def resolve_artifact(workspace: LoadedWorkspace, kind: str) -> Path:

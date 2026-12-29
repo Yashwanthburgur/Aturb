@@ -109,6 +109,7 @@ def _get_manifest(handler: ViewerHandler) -> None:
     payload["renders"] = render_names(handler.viewer.workspace.manifest)
     payload["engineering"] = engineering_facts(handler.viewer.workspace)
     payload["assembly"] = assembly_facts(handler.viewer.workspace)
+    payload["empty"] = bool(handler.viewer.workspace.empty)
     handler._send_json(200, payload)
 
 

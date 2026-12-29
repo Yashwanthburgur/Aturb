@@ -40,6 +40,7 @@ def start_viewer(
     rollback_handler: RollbackHandler | None = None,
     assembly_edit_service: AssemblyEditService | None = None,
     config_path: Path | None = None,
+    allow_empty: bool = True,
 ) -> ViewerServer:
     """Load the workspace and bind the loopback-only viewer server.
 
@@ -57,7 +58,7 @@ def start_viewer(
     from clients.viewer.server import create_server
     from clients.viewer.spec_api import SpecService
 
-    workspace = load_workspace(Path(workspace_path))
+    workspace = load_workspace(Path(workspace_path), allow_empty=allow_empty)
     trace_buffer = LiveTraceBuffer()
     handler = (generate_handler if generate_handler is not None
                else GenerateService(config_path=config_path))

@@ -92,11 +92,12 @@ def test_a_missing_workspace_returns_2(tmp_path, capsys):
     assert "workspace" in err
 
 
-def test_a_workspace_without_a_manifest_returns_2(tmp_path, capsys):
-    """A folder without a manifest is a clean error."""
-    empty = tmp_path / "empty"
-    empty.mkdir()
-    code = main(["view", str(empty)])
+def test_a_workspace_with_a_malformed_manifest_returns_2(tmp_path, capsys):
+    """A folder with a malformed manifest is a clean error."""
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "result.toml").write_text('status = "unclosed\n', encoding="utf-8")
+    code = main(["view", str(broken)])
     err = capsys.readouterr().err
     assert code == 2
     assert "Traceback" not in err
