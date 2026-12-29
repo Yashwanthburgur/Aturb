@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, cast
 
-from clients.viewer import assembly_edit_api, spec_api
+from clients.viewer import assembly_edit_api, jobs_api, spec_api
 from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
 from clients.viewer.construct_api import read_construct_request, run_construct
 from clients.viewer.edit_api import (
@@ -51,6 +51,8 @@ HISTORY_PATH = "/api/history"
 EDIT_PATH = "/api/edit"
 CONSTRUCT_PATH = "/api/construct"
 TRACE_PATH = "/api/trace"
+JOBS_PATH = "/api/jobs"
+JOBS_PREFIX = "/api/jobs/"
 ROLLBACK_PATH = "/api/rollback"
 APPROVE_PATH = "/api/approve"
 REJECT_PATH = "/api/reject"
@@ -152,6 +154,7 @@ GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     "/api/manifest": _get_manifest,
     HISTORY_PATH: _get_history,
     TRACE_PATH: _get_trace,
+    JOBS_PATH: jobs_api.get_jobs,
     "/api/spec": spec_api.get_spec,
     ASSEMBLY_HISTORY_PATH: _get_assembly_history,
     "/api/mesh": _get_mesh,
@@ -163,6 +166,7 @@ GET_PREFIX_ROUTES: tuple[tuple[str, Callable[[ViewerHandler, str], None]], ...] 
     (PENDING_FILES_PREFIX, _get_pending_file),
     (RENDER_PREFIX, _get_render),
     (PENDING_RENDER_PREFIX, _get_pending_render),
+    (JOBS_PREFIX, jobs_api.get_job),
 )
 
 
@@ -279,6 +283,8 @@ def dispatch_post(handler: ViewerHandler, path: str) -> None:
     """
     if path.startswith("/api/spec"):
         return spec_api.dispatch_post(handler, path)
+    if path.startswith(JOBS_PREFIX):
+        return jobs_api.dispatch_post(handler, path)
     route = POST_ROUTES.get(path)
     if route is None:
         raise ApiError(404, "unknown endpoint")

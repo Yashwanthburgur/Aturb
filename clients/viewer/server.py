@@ -26,6 +26,7 @@ from clients.viewer.edit_api import (
     service_method,
 )
 from clients.viewer.generate_api import ApiError, GenerateHandler
+from clients.viewer.jobs import JobManager
 from clients.viewer.pending_files import (
     resolve_pending_artifact,
     resolve_pending_render,
@@ -362,7 +363,8 @@ class ViewerServer(ThreadingHTTPServer):
                  construct_handler: ConstructHandler | None = None,
                  trace_buffer: LiveTraceBuffer | None = None,
                  state_lock: threading.RLock | None = None,
-                 spec_service=None):
+                 spec_service=None,
+                 job_manager: JobManager | None = None):
         """Bind the server to the loopback address."""
         self._state_lock = state_lock if state_lock is not None else threading.RLock()
         self.spec_service = spec_service
@@ -382,7 +384,14 @@ class ViewerServer(ThreadingHTTPServer):
             trace_buffer = getattr(
                 getattr(edit_handler, "__self__", None), "_trace_buffer", None)
         self.trace_buffer = trace_buffer or LiveTraceBuffer()
+        self.job_manager = job_manager or JobManager(
+            trace_buffer=self.trace_buffer)
         super().__init__((_check_loopback(host), port), ViewerHandler)
+
+    def server_close(self) -> None:
+        """Cancel any active job, then close the listening socket."""
+        self.job_manager.shutdown()
+        super().server_close()
 
     @property
     def url(self) -> str:
@@ -414,6 +423,7 @@ def create_server(
     trace_buffer: LiveTraceBuffer | None = None,
     state_lock: threading.RLock | None = None,
     spec_service=None,
+    job_manager: JobManager | None = None,
 ) -> ViewerServer:
     """Bind the viewer server to the loopback address and return it.
 
@@ -425,7 +435,8 @@ def create_server(
             f"the port must be between 0 and {MAX_PORT}, got {chosen}")
     return ViewerServer(workspace, chosen, static_dir, host, generate_handler,
                         edit_handler, rollback_handler, assembly_edit_service,
-                        construct_handler, trace_buffer, state_lock, spec_service)
+                        construct_handler, trace_buffer, state_lock, spec_service,
+                        job_manager)
 
 
 def serve_in_thread(server: ViewerServer) -> threading.Thread:
