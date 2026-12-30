@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, cast
 
-from clients.viewer import assembly_edit_api, jobs_api, report_api, spec_api
+from clients.viewer import assembly_edit_api, jobs_api, report_api, settings_api, spec_api
 from clients.viewer.assembly_api import AssemblyWorkspaceError, assembly_payload
 from clients.viewer.construct_api import read_construct_request, run_construct
 from clients.viewer.edit_api import (
@@ -161,6 +161,7 @@ GET_ROUTES: dict[str, Callable[[ViewerHandler], None]] = {
     ASSEMBLY_HISTORY_PATH: _get_assembly_history,
     "/api/mesh": _get_mesh,
     FLAT_PATTERN_PATH: _get_flat_pattern,
+    settings_api.SETTINGS_PATH: settings_api.get_settings,
 }
 
 GET_PREFIX_ROUTES: tuple[tuple[str, Callable[[ViewerHandler, str], None]], ...] = (
@@ -288,6 +289,9 @@ def dispatch_post(handler: ViewerHandler, path: str) -> None:
         return spec_api.dispatch_post(handler, path)
     if path.startswith(JOBS_PREFIX):
         return jobs_api.dispatch_post(handler, path)
+    if (path == settings_api.SETTINGS_PATH
+            or path.startswith(settings_api.SETTINGS_PREFIX)):
+        return settings_api.dispatch_post(handler, path)
     route = POST_ROUTES.get(path)
     if route is None:
         raise ApiError(404, "unknown endpoint")

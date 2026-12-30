@@ -376,9 +376,12 @@ class ViewerServer(ThreadingHTTPServer):
                  trace_buffer: LiveTraceBuffer | None = None,
                  state_lock: threading.RLock | None = None,
                  spec_service=None,
-                 job_manager: JobManager | None = None):
+                 job_manager: JobManager | None = None,
+                 config_path: Path | None = None):
         """Bind the server to the loopback address."""
         self._state_lock = state_lock if state_lock is not None else threading.RLock()
+        self.config_path = Path(
+            config_path) if config_path is not None else None
         self.spec_service = spec_service
         self.workspace = workspace
         self.static_dir = Path(
@@ -391,7 +394,8 @@ class ViewerServer(ThreadingHTTPServer):
         self.assembly_edit_service = assembly_edit_service
         self.construct_handler = construct_handler
         if trace_buffer is None:
-            trace_buffer = getattr(construct_handler, "_trace_buffer", None)
+            trace_buffer = getattr(
+                construct_handler, "_trace_buffer", None)
         if trace_buffer is None:
             trace_buffer = getattr(
                 getattr(edit_handler, "__self__", None), "_trace_buffer", None)
@@ -442,6 +446,7 @@ def create_server(
     state_lock: threading.RLock | None = None,
     spec_service=None,
     job_manager: JobManager | None = None,
+    config_path: Path | None = None,
 ) -> ViewerServer:
     """Bind the viewer server to the loopback address and return it.
 
@@ -454,7 +459,7 @@ def create_server(
     return ViewerServer(workspace, chosen, static_dir, host, generate_handler,
                         edit_handler, rollback_handler, assembly_edit_service,
                         construct_handler, trace_buffer, state_lock, spec_service,
-                        job_manager)
+                        job_manager, config_path)
 
 
 def serve_in_thread(server: ViewerServer) -> threading.Thread:

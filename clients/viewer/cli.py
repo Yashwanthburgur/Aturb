@@ -79,7 +79,8 @@ def start_viewer(
         workspace, port=port, static_dir=static_dir, generate_handler=handler,
         edit_handler=editor, rollback_handler=roller,
         assembly_edit_service=assembly, construct_handler=construct,
-        trace_buffer=trace_buffer, state_lock=state_lock, spec_service=spec_service)
+        trace_buffer=trace_buffer, state_lock=state_lock, spec_service=spec_service,
+        config_path=config_path)
 
 
 def _shared_lock(handler: object) -> threading.Lock:
