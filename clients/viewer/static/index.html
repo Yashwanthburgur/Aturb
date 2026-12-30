@@ -62,7 +62,104 @@
         <header class="inspector-header">
           <h1>ATURB viewer</h1>
           <span class="badge" id="status-badge">unknown</span>
+          <button
+            type="button"
+            class="tool-button settings-toggle"
+            id="settings-toggle"
+            aria-expanded="false"
+          >
+            Settings
+          </button>
         </header>
+        <section
+          class="panel-section settings-panel"
+          id="settings-panel"
+          hidden
+        >
+          <div class="settings-head">
+            <h2>BYOK Model Setup</h2>
+            <button type="button" class="tool-button" id="settings-close">
+              Close
+            </button>
+          </div>
+          <p class="note" id="settings-intro">
+            Configure any OpenAI-compatible cloud or local endpoint. Enter an
+            environment variable name only — never paste a raw API key.
+          </p>
+          <div
+            class="settings-presets"
+            role="group"
+            aria-label="Endpoint presets"
+          >
+            <button type="button" class="tool-button" data-preset="ollama">
+              Ollama (local)
+            </button>
+            <button type="button" class="tool-button" data-preset="lmstudio">
+              LM Studio (local)
+            </button>
+            <button type="button" class="tool-button" data-preset="cloud">
+              Cloud BYOK
+            </button>
+          </div>
+          <div class="settings-form">
+            <label for="settings-base-url">Base URL</label>
+            <input
+              id="settings-base-url"
+              type="text"
+              placeholder="http://127.0.0.1:11434/v1"
+              autocomplete="off"
+            />
+            <label for="settings-model">Model ID</label>
+            <input
+              id="settings-model"
+              type="text"
+              placeholder="qwen2.5-coder:32b"
+              autocomplete="off"
+            />
+            <label for="settings-api-key-env"
+              >API Key Environment Variable Name</label
+            >
+            <input
+              id="settings-api-key-env"
+              type="text"
+              placeholder="ATURB_AGENT_API_KEY"
+              autocomplete="off"
+            />
+            <p class="note settings-key-pill" id="settings-key-status">
+              Checking environment variable...
+            </p>
+            <label for="settings-reasoning">Reasoning effort (optional)</label>
+            <select id="settings-reasoning">
+              <option value="">(default / unset)</option>
+              <option value="none">none</option>
+              <option value="low">low</option>
+              <option value="medium">medium</option>
+              <option value="high">high</option>
+            </select>
+            <label class="settings-check"
+              ><input type="checkbox" id="settings-stream" checked /> Stream
+              responses (SSE)</label
+            >
+            <label class="settings-check"
+              ><input type="checkbox" id="settings-critic-auto-repair" /> Visual
+              critic auto-repair (off by default)</label
+            >
+          </div>
+          <div class="settings-actions">
+            <button type="button" class="tool-button" id="settings-probe">
+              Test Endpoint
+            </button>
+            <button
+              type="button"
+              class="tool-button settings-save"
+              id="settings-save"
+            >
+              Save Settings
+            </button>
+          </div>
+          <p class="note" id="settings-status" hidden></p>
+          <p class="note" id="settings-probe-result" hidden></p>
+        </section>
         <nav class="inspector-tabs" id="inspector-tabs" role="tablist">
           <button type="button" class="inspector-tab is-active" data-tab="work">
             Work
@@ -308,5 +405,6 @@
     <script src="/prompt.js"></script>
     <script src="/spec.js"></script>
     <script src="/history.js"></script>
+    <script src="/settings.js"></script>
   </body>
 </html>

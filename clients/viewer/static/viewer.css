@@ -820,3 +820,142 @@ body {
   font-size: 11px;
   overflow-wrap: anywhere;
 }
+/* BYOK model setup wizard (P28-02). */
+.settings-toggle {
+  flex: 0 0 auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.settings-toggle:hover {
+  color: var(--ink);
+}
+.settings-toggle-warn {
+  border-color: #d97706;
+  background: #fdf1dc;
+  color: #8a5a12;
+}
+.settings-panel {
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #f8fafc;
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.settings-head h2 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+  letter-spacing: 0;
+}
+.settings-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0;
+}
+.settings-presets .tool-button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 11px;
+}
+.settings-presets .tool-button:hover {
+  color: var(--ink);
+}
+.settings-form {
+  display: grid;
+  gap: 5px;
+  margin-top: 6px;
+}
+.settings-form label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.settings-form input[type="text"],
+.settings-form select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+.settings-form input[type="text"]:focus,
+.settings-form select:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.settings-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.settings-check input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--accent);
+}
+.settings-key-pill {
+  margin: 2px 0 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.settings-actions .tool-button {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--muted);
+  font-size: 12px;
+}
+.settings-actions .tool-button:hover {
+  color: var(--ink);
+}
+.settings-actions .tool-button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.settings-save {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+.settings-save:hover {
+  color: #ffffff;
+  background: #265d94;
+}
+.settings-save:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
